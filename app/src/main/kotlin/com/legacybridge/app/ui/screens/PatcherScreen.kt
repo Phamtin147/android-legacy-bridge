@@ -54,8 +54,11 @@ fun PatcherScreen(
     onUpdateOptions: ((PatchOptions) -> PatchOptions) -> Unit,
     onApplyOsSpoofPreset: () -> Unit,
     onRunPatch: () -> Unit,
+    onReplacePreservingData: () -> Unit,
     onInstallPatchedShizuku: () -> Unit,
     onInstallPatchedNative: () -> Unit,
+    onBackupGameData: () -> Unit,
+    onRestoreGameData: () -> Unit,
     onDeployObb: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -111,7 +114,7 @@ fun PatcherScreen(
                 }
             }
 
-            if (state.isPatching) {
+            if (state.isPatching || state.isRunningShizukuOp) {
                 item(key = "patch_progress") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -121,7 +124,7 @@ fun PatcherScreen(
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
-                                text = state.patchStepMessage.ifBlank { "Đang xử lý..." },
+                                text = state.shizukuOpStatus.ifBlank { state.patchStepMessage }.ifBlank { "Đang xử lý..." },
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                                 color = semantic.telemetry,
                             )
@@ -206,43 +209,84 @@ fun PatcherScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.height(12.dp))
+                            if (state.deviceProfile.shizukuPermissionGranted) {
+                                Button(
+                                    onClick = onReplacePreservingData,
+                                    enabled = !state.isRunningShizukuOp,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Icon(Lucide.Zap, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Cài thay thế trọn gói (Giữ OBB & Data)")
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 if (state.deviceProfile.shizukuPermissionGranted) {
-                                    Button(
+                                    OutlinedButton(
                                         onClick = onInstallPatchedShizuku,
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                        enabled = !state.isRunningShizukuOp,
+                                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                         shape = MaterialTheme.shapes.small,
+                                        border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.5f)),
                                     ) {
-                                        Icon(Lucide.Zap, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Cài qua Shizuku")
+                                        Text("Cài đè Shizuku", color = semantic.onPassContainer, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                                 OutlinedButton(
                                     onClick = onInstallPatchedNative,
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                     shape = MaterialTheme.shapes.small,
                                     border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.5f)),
                                 ) {
-                                    Icon(Lucide.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Cài mặc định", color = semantic.onPassContainer)
+                                    Icon(Lucide.Download, contentDescription = null, modifier = Modifier.size(15.dp), tint = semantic.onPassContainer)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Cài mặc định", color = semantic.onPassContainer, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (state.deviceProfile.shizukuPermissionGranted) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onBackupGameData,
+                                        enabled = !state.isRunningShizukuOp,
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                        shape = MaterialTheme.shapes.small,
+                                        border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.4f)),
+                                    ) {
+                                        Icon(Lucide.HardDrive, contentDescription = null, modifier = Modifier.size(14.dp), tint = semantic.onPassContainer)
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Sao lưu OBB/Data", color = semantic.onPassContainer, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onRestoreGameData,
+                                        enabled = !state.isRunningShizukuOp,
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                        shape = MaterialTheme.shapes.small,
+                                        border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.4f)),
+                                    ) {
+                                        Text("Khôi phục OBB/Data", color = semantic.onPassContainer, style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                             if (res.extractedObbFiles.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 OutlinedButton(
                                     onClick = onDeployObb,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                                     shape = MaterialTheme.shapes.small,
                                     border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.5f)),
                                 ) {
-                                    Icon(Lucide.HardDrive, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Lucide.HardDrive, contentDescription = null, modifier = Modifier.size(15.dp), tint = semantic.onPassContainer)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Chép ${res.extractedObbFiles.size} OBB vào /Android/obb/", color = semantic.onPassContainer)
+                                    Text("Chép ${res.extractedObbFiles.size} OBB từ XAPK vào /Android/obb/", color = semantic.onPassContainer)
                                 }
                             }
                         }

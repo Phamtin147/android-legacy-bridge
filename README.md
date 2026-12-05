@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Phamtin147/android-legacy-bridge/releases"><img src="https://img.shields.io/badge/Release-v1.1.0-22C55E?style=flat-square" alt="Release v1.1.0" /></a>
+  <a href="https://github.com/Phamtin147/android-legacy-bridge/releases"><img src="https://img.shields.io/badge/Release-v1.2.0-22C55E?style=flat-square" alt="Release v1.2.0" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%20--%2016%20(API%2026--36)-38BDF8?style=flat-square" alt="Android API 26-36" />
   <img src="https://img.shields.io/badge/Kotlin-2.1.10-7F52FF?style=flat-square" alt="Kotlin 2.1.10" />
   <img src="https://img.shields.io/badge/License-MIT-94A3B8?style=flat-square" alt="MIT License" />

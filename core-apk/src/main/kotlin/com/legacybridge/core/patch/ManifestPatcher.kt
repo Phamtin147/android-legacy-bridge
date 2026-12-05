@@ -92,10 +92,25 @@ object ManifestPatcher {
                     "maxAspectRatio",
                     AndroidAttrIds.MAX_ASPECT_RATIO,
                 )
-                aspectAttr.setTypeAndData(ValueType.FLOAT, Float.fromBits(Float.toRawBitsSafe(2.4f)).toRawBits())
+                aspectAttr.setTypeAndData(ValueType.FLOAT, java.lang.Float.floatToRawIntBits(2.6f))
 
-                ensureMetaDataFloat(appElem, "android.max_aspect", 2.4f)
-                applied += "Aspect ratio (2.4) & resizeableActivity enabled"
+                // Also override per-<activity> resizeableActivity / maxAspectRatio (Unity/Cocos
+                // games often hardcode resizeableActivity="false" on UnityPlayerActivity which
+                // overrides <application> on foldables & 21:9/23:9 displays like Z Fold 4!)
+                var patchedActivities = 0
+                val activities = appElem.getElements("activity")
+                while (activities.hasNext()) {
+                    val act = activities.next()
+                    act.getOrCreateAndroidAttribute("resizeableActivity", AndroidAttrIds.RESIZEABLE_ACTIVITY)
+                        .setValueAsBoolean(true)
+                    act.getOrCreateAndroidAttribute("maxAspectRatio", AndroidAttrIds.MAX_ASPECT_RATIO)
+                        .setTypeAndData(ValueType.FLOAT, java.lang.Float.floatToRawIntBits(2.6f))
+                    patchedActivities++
+                }
+
+                ensureMetaDataFloat(appElem, "android.max_aspect", 2.6f)
+                ensureMetaDataBool(appElem, "android.notch_support", true)
+                applied += "Aspect ratio (2.6) & resizeableActivity enabled on app + $patchedActivities activity(ies)"
             }
 
             if (options.injectApacheHttpLegacy) {
@@ -121,8 +136,6 @@ object ManifestPatcher {
         )
     }
 
-    private fun Float.Companion.toRawBitsSafe(v: Float): Int = java.lang.Float.floatToRawIntBits(v)
-
     private fun hasUsesLibrary(appElem: ResXmlElement, libraryName: String): Boolean {
         val it = appElem.getElements("uses-library")
         while (it.hasNext()) {
@@ -131,6 +144,22 @@ object ManifestPatcher {
             if (nameAttr?.valueAsString == libraryName) return true
         }
         return false
+    }
+
+    private fun ensureMetaDataBool(appElem: ResXmlElement, key: String, boolVal: Boolean) {
+        val it = appElem.getElements("meta-data")
+        while (it.hasNext()) {
+            val elem = it.next()
+            val nameAttr = elem.searchAttributeByResourceId(AndroidAttrIds.NAME)
+            if (nameAttr?.valueAsString == key) {
+                val valAttr = elem.getOrCreateAndroidAttribute("value", AndroidAttrIds.VALUE)
+                valAttr.setValueAsBoolean(boolVal)
+                return
+            }
+        }
+        val meta = appElem.newElement("meta-data")
+        meta.getOrCreateAndroidAttribute("name", AndroidAttrIds.NAME).setValueAsString(key)
+        meta.getOrCreateAndroidAttribute("value", AndroidAttrIds.VALUE).setValueAsBoolean(boolVal)
     }
 
     private fun ensureMetaDataFloat(appElem: ResXmlElement, key: String, floatVal: Float) {

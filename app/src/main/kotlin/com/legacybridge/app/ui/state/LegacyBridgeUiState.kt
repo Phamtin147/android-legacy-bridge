@@ -1,6 +1,7 @@
 package com.legacybridge.app.ui.state
 
 import com.legacybridge.app.platform.InstalledGameItem
+import com.legacybridge.app.shizuku.ExternalDataSummary
 import com.legacybridge.core.doctor.CrashSignatureMatch
 import com.legacybridge.core.model.ApkInspectionReport
 import com.legacybridge.core.model.CompatibilityVerdict
@@ -42,6 +43,8 @@ data class LegacyBridgeUiState(
     val currentPatchStep: PatchStep? = null,
     val patchStepMessage: String = "",
     val patchResult: PatchResult? = null,
+    val externalDataSummary: ExternalDataSummary = ExternalDataSummary(),
+    val hasSavedBackupForPackage: Boolean = false,
     val installedGames: List<InstalledGameItem> = emptyList(),
     val showOnlyLegacyApps: Boolean = true,
     val runtimeSearchQuery: String = "",
@@ -51,5 +54,6 @@ data class LegacyBridgeUiState(
     val doctorMatches: List<CrashSignatureMatch> = emptyList(),
     val isCapturingLogcat: Boolean = false,
     val isRunningShizukuOp: Boolean = false,
+    val shizukuOpStatus: String = "",
     val bannerMessage: String? = null,
 )

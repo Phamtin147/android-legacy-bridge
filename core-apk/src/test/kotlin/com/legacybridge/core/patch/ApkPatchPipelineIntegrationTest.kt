@@ -79,7 +79,7 @@ class ApkPatchPipelineIntegrationTest {
         assertEquals(true, afterReport.hasPageSizeCompat)
         assertEquals(true, afterReport.hasUsesCleartextTraffic)
         assertEquals(true, afterReport.hasRequestLegacyExternalStorage)
-        assertEquals(2.4f, afterReport.maxAspectRatio ?: 0f, 0.01f)
+        assertEquals(2.6f, afterReport.maxAspectRatio ?: 0f, 0.01f)
         assertTrue(afterReport.signatureInfo.verified)
         assertTrue(afterReport.signatureInfo.v2)
         assertTrue(afterReport.signatureInfo.v3)

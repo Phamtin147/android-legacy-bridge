@@ -1,13 +1,19 @@
 package com.legacybridge.app.shizuku
 
+import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStream
 import kotlin.system.exitProcess
 
 /**
  * Runs inside a Shizuku-spawned isolated process (shell UID 2000 or root UID 0).
- * Uses strict ProcessBuilder argument arrays (zero shell string injection) to execute
- * Android platform compatibility commands without requiring Root.
+ *
+ * v1.2.0 upgrades:
+ * - Supports streaming APKs over Binder ParcelFileDescriptor (`installApkFds`),
+ *   completely eliminating UID 2000 "File not found / EACCES" errors on app-private files.
+ * - Full OBB & External Data inspection, backup, restore, and clean uninstall so
+ *   re-signed Play Store games (like ICEY) retain 100% of their assets & saves!
  */
 class LegacyBridgeShellService : ILegacyBridgeShellService.Stub() {
 
@@ -31,8 +37,47 @@ class LegacyBridgeShellService : ILegacyBridgeShellService.Stub() {
         val missing = files.firstOrNull { !it.exists() || !it.isFile }
         if (missing != null) return "ERROR: File not found: ${missing.absolutePath}"
 
-        // Multi-APK & single-APK session install via `pm install-create` / `install-write` / `install-commit`
-        // so both standalone APKs and XAPK split bundles work identically and stream from app-private dirs.
+        return runInstallSession(
+            bypassLowTargetSdk = bypassLowTargetSdk,
+            grantAllPermissions = grantAllPermissions,
+            count = files.size,
+            sizeAt = { files[it].length() },
+            openStreamAt = { FileInputStream(files[it]) },
+            nameAt = { files[it].name },
+        )
+    }
+
+    override fun installApkFds(
+        fds: Array<out ParcelFileDescriptor>?,
+        sizes: LongArray?,
+        bypassLowTargetSdk: Boolean,
+        grantAllPermissions: Boolean,
+    ): String {
+        if (fds.isNullOrEmpty() || sizes == null || fds.size != sizes.size) {
+            return "ERROR: Invalid APK descriptor array"
+        }
+        return try {
+            runInstallSession(
+                bypassLowTargetSdk = bypassLowTargetSdk,
+                grantAllPermissions = grantAllPermissions,
+                count = fds.size,
+                sizeAt = { sizes[it] },
+                openStreamAt = { ParcelFileDescriptor.AutoCloseInputStream(fds[it]) },
+                nameAt = { "split_$it.apk" },
+            )
+        } finally {
+            fds.forEach { runCatching { it.close() } }
+        }
+    }
+
+    private fun runInstallSession(
+        bypassLowTargetSdk: Boolean,
+        grantAllPermissions: Boolean,
+        count: Int,
+        sizeAt: (Int) -> Long,
+        openStreamAt: (Int) -> InputStream,
+        nameAt: (Int) -> String,
+    ): String {
         val createCmd = mutableListOf("pm", "install-create", "-r")
         if (bypassLowTargetSdk) createCmd += "--bypass-low-target-sdk-block"
         if (grantAllPermissions) createCmd += "-g"
@@ -42,20 +87,23 @@ class LegacyBridgeShellService : ILegacyBridgeShellService.Stub() {
             ?: return "ERROR: Failed to create install session: $createOut"
 
         return try {
-            files.forEachIndexed { idx, apkFile ->
+            for (idx in 0 until count) {
+                val size = sizeAt(idx)
                 val writeCmd = listOf(
                     "pm",
                     "install-write",
                     "-S",
-                    apkFile.length().toString(),
+                    size.toString(),
                     sessionId,
                     "split_$idx.apk",
                     "-",
                 )
-                val writeOut = execWithStdinFile(writeCmd, apkFile)
+                val writeOut = openStreamAt(idx).use { stream ->
+                    execWithStdinStream(writeCmd, stream)
+                }
                 if (!writeOut.contains("Success", ignoreCase = true)) {
                     exec(listOf("pm", "install-abandon", sessionId))
-                    return "ERROR: install-write failed for ${apkFile.name}: $writeOut"
+                    return "ERROR: install-write failed for ${nameAt(idx)}: $writeOut"
                 }
             }
             val commitOut = exec(listOf("pm", "install-commit", sessionId))
@@ -67,6 +115,97 @@ class LegacyBridgeShellService : ILegacyBridgeShellService.Stub() {
         } catch (ex: Throwable) {
             runCatching { exec(listOf("pm", "install-abandon", sessionId)) }
             "ERROR: ${ex.message ?: ex.javaClass.simpleName}"
+        }
+    }
+
+    override fun inspectAppExternalData(packageName: String?): String {
+        if (packageName.isNullOrBlank() || !pkgRegex.matches(packageName)) {
+            return "ERROR: Invalid package name"
+        }
+        val obbDir = File("/sdcard/Android/obb/$packageName")
+        val dataDir = File("/sdcard/Android/data/$packageName")
+        val obbFiles = if (obbDir.exists()) obbDir.listFiles()?.filter { it.isFile }.orEmpty() else emptyList()
+        val obbBytes = obbFiles.sumOf { it.length() }
+        val dataBytes = dirSizeBytes(dataDir)
+        return "OBB_COUNT=${obbFiles.size}|OBB_BYTES=$obbBytes|DATA_BYTES=$dataBytes"
+    }
+
+    override fun backupAppExternalData(packageName: String?, backupRootDir: String?): String {
+        if (packageName.isNullOrBlank() || !pkgRegex.matches(packageName) || backupRootDir.isNullOrBlank()) {
+            return "ERROR: Invalid backup parameters"
+        }
+        val obbSrc = "/sdcard/Android/obb/$packageName"
+        val dataSrc = "/sdcard/Android/data/$packageName"
+        val pkgBackup = "$backupRootDir/$packageName"
+        val obbDst = "$pkgBackup/obb"
+        val dataDst = "$pkgBackup/data"
+
+        val backedUpParts = mutableListOf<String>()
+        if (File(obbSrc).exists() && (File(obbSrc).list()?.isNotEmpty() == true)) {
+            exec(listOf("rm", "-rf", obbDst))
+            exec(listOf("mkdir", "-p", obbDst))
+            val cpOut = exec(listOf("cp", "-rf", "$obbSrc/.", obbDst))
+            val count = File(obbDst).listFiles()?.size ?: 0
+            val mb = dirSizeBytes(File(obbDst)) / (1024.0 * 1024.0)
+            if (count == 0) return "ERROR: Failed to backup OBB ($cpOut)"
+            backedUpParts += "OBB ($count file, ${"%.1f".format(mb)} MB)"
+        }
+        if (File(dataSrc).exists() && (File(dataSrc).list()?.isNotEmpty() == true)) {
+            exec(listOf("rm", "-rf", dataDst))
+            exec(listOf("mkdir", "-p", dataDst))
+            exec(listOf("cp", "-rf", "$dataSrc/.", dataDst))
+            val mb = dirSizeBytes(File(dataDst)) / (1024.0 * 1024.0)
+            backedUpParts += "Data (${"%.1f".format(mb)} MB)"
+        }
+
+        return if (backedUpParts.isEmpty()) {
+            "SUCCESS: Không có tệp OBB/Data ngoài cần sao lưu cho $packageName"
+        } else {
+            "SUCCESS: Đã sao lưu ${backedUpParts.joinToString(" + ")} vào $pkgBackup"
+        }
+    }
+
+    override fun restoreAppExternalData(packageName: String?, backupRootDir: String?): String {
+        if (packageName.isNullOrBlank() || !pkgRegex.matches(packageName) || backupRootDir.isNullOrBlank()) {
+            return "ERROR: Invalid restore parameters"
+        }
+        val pkgBackup = "$backupRootDir/$packageName"
+        val obbBackup = "$pkgBackup/obb"
+        val dataBackup = "$pkgBackup/data"
+        val obbTarget = "/sdcard/Android/obb/$packageName"
+        val dataTarget = "/sdcard/Android/data/$packageName"
+
+        val restored = mutableListOf<String>()
+        if (File(obbBackup).exists() && (File(obbBackup).list()?.isNotEmpty() == true)) {
+            exec(listOf("mkdir", "-p", obbTarget))
+            exec(listOf("cp", "-rf", "$obbBackup/.", obbTarget))
+            exec(listOf("chmod", "-R", "0775", obbTarget))
+            val count = File(obbTarget).listFiles()?.size ?: 0
+            restored += "OBB ($count file)"
+        }
+        if (File(dataBackup).exists() && (File(dataBackup).list()?.isNotEmpty() == true)) {
+            exec(listOf("mkdir", "-p", dataTarget))
+            exec(listOf("cp", "-rf", "$dataBackup/.", dataTarget))
+            exec(listOf("chmod", "-R", "0775", dataTarget))
+            restored += "Android/data"
+        }
+
+        return if (restored.isEmpty()) {
+            "SUCCESS: Không tìm thấy bản sao lưu OBB/Data nào cho $packageName"
+        } else {
+            "SUCCESS: Đã khôi phục ${restored.joinToString(" + ")} cho $packageName"
+        }
+    }
+
+    override fun uninstallPackage(packageName: String?): String {
+        if (packageName.isNullOrBlank() || !pkgRegex.matches(packageName)) {
+            return "ERROR: Invalid package name"
+        }
+        val out = exec(listOf("pm", "uninstall", packageName))
+        return if (out.contains("Success", ignoreCase = true) || out.contains("not installed", ignoreCase = true)) {
+            "SUCCESS: $out"
+        } else {
+            "ERROR: $out"
         }
     }
 
@@ -210,6 +349,12 @@ class LegacyBridgeShellService : ILegacyBridgeShellService.Stub() {
         else filtered.takeLast(250).joinToString("\n")
     }
 
+    private fun dirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        if (dir.isFile) return dir.length()
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
     private fun parseCsvSetting(raw: String): List<String> {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return emptyList()
@@ -224,13 +369,11 @@ class LegacyBridgeShellService : ILegacyBridgeShellService.Stub() {
         return out.trim()
     }
 
-    private fun execWithStdinFile(command: List<String>, inputFile: File): String {
+    private fun execWithStdinStream(command: List<String>, inputStream: InputStream): String {
         val pb = ProcessBuilder(command).redirectErrorStream(true)
         val process = pb.start()
-        FileInputStream(inputFile).use { fis ->
-            process.outputStream.use { os ->
-                fis.copyTo(os, bufferSize = 64 * 1024)
-            }
+        process.outputStream.use { os ->
+            inputStream.copyTo(os, bufferSize = 64 * 1024)
         }
         val out = process.inputStream.bufferedReader().use { it.readText() }
         process.waitFor()

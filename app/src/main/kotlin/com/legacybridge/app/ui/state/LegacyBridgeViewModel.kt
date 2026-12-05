@@ -121,43 +121,75 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    private fun sharedExternalDir(subDir: String): File {
+        val base = getApplication<Application>().getExternalFilesDir(subDir)
+            ?: File(getApplication<Application>().filesDir, subDir)
+        if (!base.exists()) base.mkdirs()
+        return base
+    }
+
+    private fun backupRootPath(): String = sharedExternalDir("backups").absolutePath
+
     fun inspectInstalledGame(apkPath: String, splitPaths: List<String> = emptyList()) {
         if (apkPath.isBlank()) {
             postMessage("Không tìm thấy đường dẫn APK gốc của ứng dụng này.")
             return
         }
-        val file = File(apkPath)
-        if (!file.exists()) {
+        val origBase = File(apkPath)
+        if (!origBase.exists()) {
             postMessage("Không thể truy cập trực tiếp APK nguồn: $apkPath")
             return
         }
-        val splitFiles = splitPaths.map { File(it) }.filter { it.exists() && it.isFile }
+        val origSplits = splitPaths.map { File(it) }.filter { it.exists() && it.isFile }
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, activeTab = AppTab.WORKBENCH, patchResult = null) }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    ApkInspector.inspect(
-                        file = file,
+                    val report = ApkInspector.inspect(
+                        file = origBase,
                         tempWorkDir = File(getApplication<Application>().cacheDir, "inspect"),
-                        extraSplitApks = splitFiles,
+                        extraSplitApks = origSplits,
                     )
+                    // Stage local copies so uninstalling the Play Store app never deletes our source APKs!
+                    val stageDir = File(sharedExternalDir("staged"), report.packageName).apply {
+                        deleteRecursively()
+                        mkdirs()
+                    }
+                    val stagedBase = File(stageDir, "${report.packageName}_base.apk")
+                    origBase.copyTo(stagedBase, overwrite = true)
+                    val stagedSplits = origSplits.mapIndexed { idx, sp ->
+                        val dst = File(stageDir, "split_${idx}_${sp.name}")
+                        sp.copyTo(dst, overwrite = true)
+                        dst
+                    }
+                    Triple(report, stagedBase, stagedSplits)
                 }
             }
-            result.onSuccess { report ->
+            result.onSuccess { (report, stagedBase, stagedSplits) ->
                 val verdict = CompatibilityVerdictEngine.evaluate(report, _uiState.value.deviceProfile)
+                val extData = if (_uiState.value.deviceProfile.shizukuPermissionGranted) {
+                    shizuku.inspectExternalData(report.packageName)
+                } else {
+                    com.legacybridge.app.shizuku.ExternalDataSummary()
+                }
+                val hasBackup = File(backupRootPath(), report.packageName).let {
+                    it.exists() && (it.listFiles()?.isNotEmpty() == true)
+                }
                 _uiState.update {
                     it.copy(
                         isScanning = false,
-                        selectedSourceFile = file,
-                        selectedSplitFiles = splitFiles,
+                        selectedSourceFile = stagedBase,
+                        selectedSplitFiles = stagedSplits,
                         inspectionReport = report,
                         verdict = verdict,
                         patchOptions = verdict.recommendedPatchOptions,
+                        externalDataSummary = extData,
+                        hasSavedBackupForPackage = hasBackup,
                         doctorTargetPackage = report.packageName,
-                        bannerMessage = if (splitFiles.isNotEmpty()) {
-                            "Đã quét ${report.appLabel} cùng ${splitFiles.size} tệp Split APK từ Store."
-                        } else {
-                            "Đã chẩn đoán ${report.appLabel}."
+                        bannerMessage = buildString {
+                            append("Đã chẩn đoán ${report.appLabel}")
+                            if (stagedSplits.isNotEmpty()) append(" (+${stagedSplits.size} Split APK)")
+                            if (extData.obbFileCount > 0) append(" · Có ${extData.obbFileCount} OBB")
                         },
                     )
                 }
@@ -209,10 +241,26 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
 
         viewModelScope.launch {
             _uiState.update { it.copy(isPatching = true, patchResult = null, patchStepMessage = "Đang khởi tạo...") }
-            val outDir = File(getApplication<Application>().filesDir, "patched")
+            val outDir = sharedExternalDir("patched")
             val keystore = File(getApplication<Application>().filesDir, "keys/legacybridge_local.p12")
             val opts = _uiState.value.patchOptions
             val splits = _uiState.value.selectedSplitFiles
+            val pkgName = _uiState.value.inspectionReport?.packageName
+
+            // Auto-backup existing OBB & Android/data before user ever touches Uninstall!
+            if (!pkgName.isNullOrBlank() && _uiState.value.deviceProfile.shizukuPermissionGranted) {
+                _uiState.update { it.copy(patchStepMessage = "Đang sao lưu an toàn OBB & Android/data trước khi vá...") }
+                val ext = shizuku.inspectExternalData(pkgName)
+                if (ext.hasExternalContent) {
+                    val bRes = shizuku.backupExternalData(pkgName, backupRootPath())
+                    _uiState.update {
+                        it.copy(
+                            externalDataSummary = ext,
+                            hasSavedBackupForPackage = bRes.isSuccess,
+                        )
+                    }
+                }
+            }
 
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -222,6 +270,7 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
                         keystoreFile = keystore,
                         options = opts,
                         extraSplitApks = splits,
+                        outputBaseName = pkgName,
                         onProgress = { step, msg ->
                             _uiState.update { s -> s.copy(currentPatchStep = step, patchStepMessage = msg) }
                         },
@@ -248,6 +297,79 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun replaceInstalledGamePreservingData() {
+        val state = _uiState.value
+        val pkg = state.inspectionReport?.packageName
+        if (pkg.isNullOrBlank()) {
+            postMessage("Chưa xác định được package của game.")
+            return
+        }
+        val apksToInstall: List<String> = if (state.patchResult != null) {
+            listOf(state.patchResult.outputApk.absolutePath) + state.patchResult.splitApks.map { it.absolutePath }
+        } else {
+            postMessage("Hãy bấm Vá & ký lại APK trước khi cài thay thế.")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningShizukuOp = true, shizukuOpStatus = "Bắt đầu thay thế trọn gói...") }
+            val res = shizuku.replaceInstalledGamePreservingData(
+                packageName = pkg,
+                apkPaths = apksToInstall,
+                backupRootDir = backupRootPath(),
+                bypassLowTargetSdk = true,
+                onStep = { stepMsg ->
+                    _uiState.update { it.copy(shizukuOpStatus = stepMsg) }
+                },
+            )
+            _uiState.update { it.copy(isRunningShizukuOp = false, shizukuOpStatus = "") }
+            res.onSuccess { msg ->
+                _uiState.update { it.copy(hasSavedBackupForPackage = true) }
+                postMessage(msg)
+                refreshInstalledGames()
+            }.onFailure { err ->
+                postMessage(err.message ?: "Thay thế trọn gói thất bại.")
+            }
+        }
+    }
+
+    fun backupCurrentGameData() {
+        val pkg = _uiState.value.inspectionReport?.packageName
+        if (pkg.isNullOrBlank()) {
+            postMessage("Chưa chọn game để sao lưu.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningShizukuOp = true, shizukuOpStatus = "Đang sao lưu OBB & Data...") }
+            val res = shizuku.backupExternalData(pkg, backupRootPath())
+            val ext = shizuku.inspectExternalData(pkg)
+            _uiState.update {
+                it.copy(
+                    isRunningShizukuOp = false,
+                    shizukuOpStatus = "",
+                    externalDataSummary = ext,
+                    hasSavedBackupForPackage = res.isSuccess || it.hasSavedBackupForPackage,
+                )
+            }
+            res.onSuccess { postMessage(it) }.onFailure { postMessage(it.message ?: "Lỗi sao lưu OBB/Data") }
+        }
+    }
+
+    fun restoreCurrentGameData() {
+        val pkg = _uiState.value.inspectionReport?.packageName
+        if (pkg.isNullOrBlank()) {
+            postMessage("Chưa chọn game để khôi phục.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningShizukuOp = true, shizukuOpStatus = "Đang khôi phục OBB & Data...") }
+            val res = shizuku.restoreExternalData(pkg, backupRootPath())
+            runCatching { shizuku.grantLegacyStorage(pkg) }
+            _uiState.update { it.copy(isRunningShizukuOp = false, shizukuOpStatus = "") }
+            res.onSuccess { postMessage(it) }.onFailure { postMessage(it.message ?: "Lỗi khôi phục OBB/Data") }
+        }
+    }
+
     fun installViaShizuku(usePatchedOutput: Boolean) {
         val state = _uiState.value
         val apksToInstall: List<String> = if (usePatchedOutput && state.patchResult != null) {
@@ -257,7 +379,7 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
                 postMessage("Chưa chọn tệp APK để cài đặt.")
                 return
             }
-            listOf(raw.absolutePath)
+            listOf(raw.absolutePath) + state.selectedSplitFiles.map { it.absolutePath }
         }
 
         viewModelScope.launch {

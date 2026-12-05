@@ -25,6 +25,7 @@ object ApkPatchPipeline {
         keystoreFile: File,
         options: PatchOptions,
         extraSplitApks: List<File> = emptyList(),
+        outputBaseName: String? = null,
         onProgress: (PatchStep, String) -> Unit = { _, _ -> },
     ): PatchResult {
         outputDir.mkdirs()
@@ -138,9 +139,12 @@ object ApkPatchPipeline {
                 appliedPatches += "ZIP aligned (.so at 16KB boundary)"
             }
 
-            val finalName = "${inputFile.nameWithoutExtension}_patched.apk"
+            val safeBase = (outputBaseName ?: inputFile.nameWithoutExtension)
+                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .ifBlank { "patched_game" }
+            val finalName = "${safeBase}_patched.apk"
             val finalApk = File(outputDir, finalName)
-            val signedSplitsOutDir = File(outputDir, "${inputFile.nameWithoutExtension}_splits").apply {
+            val signedSplitsOutDir = File(outputDir, "${safeBase}_splits").apply {
                 if (splitApks.isNotEmpty()) mkdirs()
             }
 

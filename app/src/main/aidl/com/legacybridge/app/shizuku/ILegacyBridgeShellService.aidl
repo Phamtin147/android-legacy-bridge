@@ -1,5 +1,7 @@
 package com.legacybridge.app.shizuku;
 
+import android.os.ParcelFileDescriptor;
+
 interface ILegacyBridgeShellService {
     void destroy() = 16777114;
 
@@ -16,4 +18,14 @@ interface ILegacyBridgeShellService {
     String grantLegacyStorageAccess(String packageName) = 6;
 
     String capturePackageLogcat(String packageName, int maxLines) = 7;
+
+    String installApkFds(in ParcelFileDescriptor[] fds, in long[] sizes, boolean bypassLowTargetSdk, boolean grantAllPermissions) = 8;
+
+    String inspectAppExternalData(String packageName) = 9;
+
+    String backupAppExternalData(String packageName, String backupRootDir) = 10;
+
+    String restoreAppExternalData(String packageName, String backupRootDir) = 11;
+
+    String uninstallPackage(String packageName) = 12;
 }

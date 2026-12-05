@@ -84,8 +84,11 @@ fun LegacyBridgeApp(
     onUpdatePatchOptions: ((PatchOptions) -> PatchOptions) -> Unit,
     onApplyOsSpoofPreset: () -> Unit,
     onRunPatch: () -> Unit,
+    onReplacePreservingData: () -> Unit,
     onInstallViaShizuku: (Boolean) -> Unit,
     onInstallPatchedNative: () -> Unit,
+    onBackupGameData: () -> Unit,
+    onRestoreGameData: () -> Unit,
     onDeployObb: () -> Unit,
     onRuntimeFilterChange: (Boolean) -> Unit,
     onRuntimeSearchChange: (String) -> Unit,
@@ -252,8 +255,11 @@ fun LegacyBridgeApp(
                                 onUpdateOptions = onUpdatePatchOptions,
                                 onApplyOsSpoofPreset = onApplyOsSpoofPreset,
                                 onRunPatch = onRunPatch,
+                                onReplacePreservingData = onReplacePreservingData,
                                 onInstallPatchedShizuku = { onInstallViaShizuku(true) },
                                 onInstallPatchedNative = onInstallPatchedNative,
+                                onBackupGameData = onBackupGameData,
+                                onRestoreGameData = onRestoreGameData,
                                 onDeployObb = onDeployObb,
                             )
                             AppTab.RUNTIME -> RuntimeTunerScreen(
