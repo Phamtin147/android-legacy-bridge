@@ -1,0 +1,22 @@
+# Gradle & Build
+.gradle/
+build/
+*/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+captures/
+*.hprof
+
+# Keystores & local secrets
+*.jks
+*.keystore
+*.p12
+
+# Generated APK/AAB temporary files (keep release docs/screenshots)
+*.ap_
+*.dex
+
+# Graphify local generated workspace graph
+graphify-out/

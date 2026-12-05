@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LegacyBridge</string>
+    <string name="brand_full_name">Android Legacy Bridge</string>
+
+    <string name="nav_workbench">Chẩn đoán</string>
+    <string name="nav_patcher">Vá APK</string>
+    <string name="nav_runtime">Tinh chỉnh</string>
+    <string name="nav_doctor">Bác sĩ</string>
+
+    <string name="action_pick_apk">Chọn tệp APK / XAPK</string>
+    <string name="action_request_shizuku">Kết nối Shizuku</string>
+    <string name="action_shizuku_ready">Shizuku sẵn sàng</string>
+    <string name="action_toggle_theme">Đổi giao diện sáng tối</string>
+    <string name="action_install_bypass">Cài vượt rào SDK qua Shizuku</string>
+    <string name="action_open_patcher">Mở trình vá tương thích</string>
+    <string name="action_run_patch">Vá &amp; ký lại APK</string>
+    <string name="action_install_native">Cài tệp APK đã vá</string>
+    <string name="action_deploy_obb">Chép OBB qua Shizuku</string>
+    <string name="action_capture_logcat">Thu thập Logcat</string>
+    <string name="action_analyze_log">Phân tích lỗi Crash</string>
+    <string name="action_launch_game">Mở game</string>
+    <string name="action_apply_runtime">Áp dụng cấu hình</string>
+    <string name="action_grant_storage">Cấp quyền Legacy Storage</string>
+
+    <string name="gate_install">Cổng cài đặt (SDK &amp; Chữ ký)</string>
+    <string name="gate_arch">Cổng kiến trúc CPU (32/64-bit)</string>
+    <string name="gate_binary">Cổng nhị phân &amp; Trang 16KB</string>
+    <string name="gate_runtime">Cổng đồ họa &amp; Tần số quét</string>
+</resources>

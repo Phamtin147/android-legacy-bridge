@@ -1,0 +1,374 @@
+package com.legacybridge.app.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.HardDrive
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Wrench
+import com.composables.icons.lucide.Zap
+import com.legacybridge.app.ui.components.TelemetryChip
+import com.legacybridge.app.ui.state.LegacyBridgeUiState
+import com.legacybridge.app.ui.theme.LocalLegacySemanticColors
+import com.legacybridge.core.model.PatchOptions
+
+@Composable
+fun PatcherScreen(
+    state: LegacyBridgeUiState,
+    onPickApk: () -> Unit,
+    onUpdateOptions: ((PatchOptions) -> PatchOptions) -> Unit,
+    onRunPatch: () -> Unit,
+    onInstallPatchedShizuku: () -> Unit,
+    onInstallPatchedNative: () -> Unit,
+    onDeployObb: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = LocalLegacySemanticColors.current
+    val opts = state.patchOptions
+    val report = state.inspectionReport
+
+    Column(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(key = "patcher_header") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, semantic.border),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = report?.appLabel ?: "Chưa chọn tệp nguồn",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = report?.let { "${it.sourceFileName} · targetSdk ${it.targetSdkVersion}" }
+                                    ?: "Hỗ trợ .apk, .xapk và .apks (không cần Root)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onPickApk,
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, semantic.border),
+                        ) {
+                            Icon(Lucide.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Đổi tệp")
+                        }
+                    }
+                }
+            }
+
+            if (state.isPatching) {
+                item(key = "patch_progress") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, semantic.border),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = state.patchStepMessage.ifBlank { "Đang xử lý..." },
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = semantic.telemetry,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+
+            state.patchResult?.let { res ->
+                item(key = "patch_result") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = semantic.passContainer,
+                        border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.5f)),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.CircleCheck,
+                                    contentDescription = null,
+                                    tint = semantic.onPassContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Đã xuất tệp APK tương thích",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = semantic.onPassContainer,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = res.outputApk.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = semantic.onPassContainer,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TelemetryChip(
+                                    label = "SIG: ${res.verifiedSchemes.uppercase()}",
+                                    tint = semantic.onPassContainer,
+                                    bg = MaterialTheme.colorScheme.surfaceContainer,
+                                )
+                                TelemetryChip(
+                                    label = "ELF16K: ${res.patchedElfCount} patched",
+                                    tint = semantic.telemetry,
+                                    bg = MaterialTheme.colorScheme.surfaceContainer,
+                                )
+                                if (res.extractedObbFiles.isNotEmpty()) {
+                                    TelemetryChip(
+                                        label = "OBB: ${res.extractedObbFiles.size}",
+                                        tint = semantic.warning,
+                                        bg = MaterialTheme.colorScheme.surfaceContainer,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            res.appliedPatches.forEach { change ->
+                                Text(
+                                    text = "• $change",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = semantic.onPassContainer.copy(alpha = 0.9f),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (state.deviceProfile.shizukuPermissionGranted) {
+                                    Button(
+                                        onClick = onInstallPatchedShizuku,
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Icon(Lucide.Zap, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Cài qua Shizuku")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onInstallPatchedNative,
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.small,
+                                    border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.5f)),
+                                ) {
+                                    Icon(Lucide.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Cài mặc định", color = semantic.onPassContainer)
+                                }
+                            }
+                            if (res.extractedObbFiles.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = onDeployObb,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.small,
+                                    border = BorderStroke(1.dp, semantic.pass.copy(alpha = 0.5f)),
+                                ) {
+                                    Icon(Lucide.HardDrive, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Chép ${res.extractedObbFiles.size} OBB vào /Android/obb/", color = semantic.onPassContainer)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "patch_options_title") {
+                Text(
+                    text = "Mô-đun vá nhị phân (ARSCLib + ELF 16KB + apksig)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            item(key = "patch_options_list") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, semantic.border),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        PatchToggleRow(
+                            title = "Nâng targetSdkVersion tối thiểu (API ${opts.targetSdkValue})",
+                            description = "Chỉ bật khi cài không dùng Shizuku. Nếu có Shizuku nên tắt để giữ hành vi runtime cũ.",
+                            checked = opts.bumpTargetSdk,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(bumpTargetSdk = v) } },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
+                            title = "Bơm thư viện org.apache.http.legacy",
+                            description = "Chặn crash ClassNotFoundException cho game cũ gọi Apache HTTP trên Android 9–16.",
+                            checked = opts.injectApacheHttpLegacy,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(injectApacheHttpLegacy = v) } },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
+                            title = "Bật android:extractNativeLibs=\"true\"",
+                            description = "Giải nén file .so ra bộ nhớ trong khi cài, tránh lỗi ánh xạ trực tiếp từ tệp nén.",
+                            checked = opts.forceExtractNativeLibs,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(forceExtractNativeLibs = v) } },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
+                            title = "Chế độ tương thích 16KB Android 16 (pageSizeCompat)",
+                            description = "Ghi cờ enum 32 (enabled) theo chuẩn AOSP Android 16 và căn lề ZIP .so đúng 16384 byte.",
+                            checked = opts.enableAndroid16PageSizeCompat,
+                            onCheckedChange = { v ->
+                                onUpdateOptions {
+                                    it.copy(enableAndroid16PageSizeCompat = v, alignZip16Kb = v)
+                                }
+                            },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
+                            title = "Nâng header ELF PT_LOAD lên 16KB an toàn",
+                            description = "Chỉ nâng p_align = 0x4000 cho file .so thỏa điều kiện không chồng lấn trang RX/RW.",
+                            checked = opts.patchSafeElf16KbHeaders,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(patchSafeElf16KbHeaders = v) } },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
+                            title = "Mở cờ Legacy Storage & Cleartext HTTP",
+                            description = "Bật requestLegacyExternalStorage và usesCleartextTraffic để game tải dữ liệu cũ.",
+                            checked = opts.enableLegacyStorageFlags && opts.enableCleartextTraffic,
+                            onCheckedChange = { v ->
+                                onUpdateOptions {
+                                    it.copy(enableLegacyStorageFlags = v, enableCleartextTraffic = v)
+                                }
+                            },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
+                            title = "Mở rộng tỷ lệ màn hình 20:9 & Resizeable",
+                            description = "Thêm maxAspectRatio=2.4 giúp khắc phục lỗi lệch nút bấm hoặc cắt viền màn hình dài.",
+                            checked = opts.fixAspectRatioAndResizeable,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(fixAspectRatioAndResizeable = v) } },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
+                            title = "Ký lại APK chuẩn Scheme v1 + v2 + v3 (apksig)",
+                            description = "Xóa chữ ký cũ lỗi thời và ký lại bằng khóa cục bộ RSA-2048 đạt chuẩn Android 11–16.",
+                            checked = opts.resignV1V2V3,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(resignV1V2V3 = v) } },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Sticky bottom action bar so users can execute the patch immediately without scrolling past all toggles
+        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Button(
+                onClick = onRunPatch,
+                enabled = !state.isPatching && state.selectedSourceFile != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .heightIn(min = 48.dp),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Icon(Lucide.Wrench, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (state.isPatching) "Đang vá và ký lại APK..." else "Bắt đầu vá & ký lại APK",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PatchToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}

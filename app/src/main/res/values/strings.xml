@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LegacyBridge</string>
+    <string name="brand_full_name">Android Legacy Bridge</string>
+
+    <string name="nav_workbench">Diagnose</string>
+    <string name="nav_patcher">Patcher</string>
+    <string name="nav_runtime">Runtime</string>
+    <string name="nav_doctor">Doctor</string>
+
+    <string name="action_pick_apk">Select APK / XAPK</string>
+    <string name="action_request_shizuku">Connect Shizuku</string>
+    <string name="action_shizuku_ready">Shizuku Ready</string>
+    <string name="action_toggle_theme">Switch appearance</string>
+    <string name="action_install_bypass">Install via Shizuku Bypass</string>
+    <string name="action_open_patcher">Open Compatibility Patcher</string>
+    <string name="action_run_patch">Build Patched APK</string>
+    <string name="action_install_native">Install Patched APK</string>
+    <string name="action_deploy_obb">Deploy OBB via Shizuku</string>
+    <string name="action_capture_logcat">Capture Logcat</string>
+    <string name="action_analyze_log">Analyze Crash Log</string>
+    <string name="action_launch_game">Launch Game</string>
+    <string name="action_apply_runtime">Apply Profile</string>
+    <string name="action_grant_storage">Grant Legacy Storage</string>
+
+    <string name="gate_install">Install Gate</string>
+    <string name="gate_arch">CPU Architecture Gate</string>
+    <string name="gate_binary">Binary &amp; 16KB Page Gate</string>
+    <string name="gate_runtime">Graphics &amp; Display Gate</string>
+</resources>

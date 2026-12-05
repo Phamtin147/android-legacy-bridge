@@ -1,0 +1,167 @@
+package com.legacybridge.core.patch
+
+import com.legacybridge.core.elf.ElfAlignmentAnalyzer
+import com.legacybridge.core.model.ElfAlignmentStatus
+import com.legacybridge.core.model.PatchOptions
+import com.legacybridge.core.model.PatchResult
+import com.legacybridge.core.model.PatchStep
+import java.io.File
+import java.util.zip.ZipFile
+
+/**
+ * Full end-to-end on-device APK/XAPK compatibility patching pipeline:
+ * 1. Extract .xapk/.apks bundle (if applicable)
+ * 2. Patch binary AndroidManifest.xml via ARSCLib
+ * 3. Safely upgrade 16KB-congruent ELF PT_LOAD p_align headers (never corrupting overlapping segments)
+ * 4. Align APK ZIP entries (16KB for uncompressed .so, 4B for other STORED entries) & strip old META-INF
+ * 5. Sign APK with Scheme v1 + v2 + v3 via Google apksig
+ * 6. Verify output APK signature via apksig ApkVerifier
+ */
+object ApkPatchPipeline {
+
+    fun execute(
+        inputFile: File,
+        outputDir: File,
+        keystoreFile: File,
+        options: PatchOptions,
+        onProgress: (PatchStep, String) -> Unit = { _, _ -> },
+    ): PatchResult {
+        outputDir.mkdirs()
+        val workDir = File(outputDir, ".work_${System.nanoTime()}").apply { mkdirs() }
+
+        try {
+            val isBundle = XapkBundleExtractor.isBundleArchive(inputFile)
+            val baseInputApk: File
+            val splitApks = mutableListOf<File>()
+            val obbFiles = mutableListOf<File>()
+
+            if (isBundle) {
+                onProgress(PatchStep.EXTRACTING_BUNDLE, "Extracting ${inputFile.name}")
+                val bundleDir = File(outputDir, "${inputFile.nameWithoutExtension}_bundle").apply { mkdirs() }
+                val extracted = XapkBundleExtractor.extract(inputFile, bundleDir)
+                baseInputApk = extracted.baseApk
+                obbFiles += extracted.obbFiles
+                splitApks += extracted.splitApks
+            } else {
+                baseInputApk = inputFile
+            }
+
+            onProgress(PatchStep.PATCHING_MANIFEST, "Patching binary AndroidManifest.xml")
+            val manifestPatchedApk = File(workDir, "01_manifest_patched.apk")
+            val manifestSummary = ManifestPatcher.patchManifest(
+                inputApk = baseInputApk,
+                outputApk = manifestPatchedApk,
+                options = options,
+            )
+
+            val appliedPatches = manifestSummary.appliedChanges.toMutableList()
+            val elfOverrides = linkedMapOf<String, ByteArray>()
+            var patchedElfCount = 0
+            var compatOnlyElfCount = 0
+
+            if (options.patchSafeElf16KbHeaders) {
+                onProgress(PatchStep.PATCHING_ELF_HEADERS, "Analyzing native ELF PT_LOAD alignment")
+                ZipFile(manifestPatchedApk).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (entry.isDirectory) continue
+                        if (entry.name.startsWith("lib/") && entry.name.endsWith(".so", ignoreCase = true)) {
+                            val abi = entry.name.split('/').getOrNull(1).orEmpty()
+                            val raw = zip.getInputStream(entry).use { it.readBytes() }
+                            val report = ElfAlignmentAnalyzer.analyze(entry.name, abi, raw)
+                            when (report.status) {
+                                ElfAlignmentStatus.PATCHABLE_HEADER_ONLY -> {
+                                    val patched = ElfAlignmentAnalyzer.patchHeaderTo16KbIfSafe(raw, entry.name, abi)
+                                    if (patched != null) {
+                                        elfOverrides[entry.name] = patched
+                                        patchedElfCount++
+                                    }
+                                }
+                                ElfAlignmentStatus.REQUIRES_COMPAT_MODE -> compatOnlyElfCount++
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+                if (patchedElfCount > 0) {
+                    appliedPatches += "Upgraded $patchedElfCount ELF PT_LOAD header(s) to 16KB (0x4000)"
+                }
+                if (compatOnlyElfCount > 0) {
+                    appliedPatches += "Preserved $compatOnlyElfCount legacy .so via pageSizeCompat + extractNativeLibs"
+                }
+            }
+
+            onProgress(PatchStep.ALIGNING_ZIP_16KB, "Aligning ZIP boundaries (16KB for .so)")
+            val alignedApk = File(workDir, "02_aligned.apk")
+            ApkZipAligner.alignApk(
+                inputApk = manifestPatchedApk,
+                outputApk = alignedApk,
+                alignSoTo16Kb = options.alignZip16Kb,
+                stripOldSignatures = options.resignV1V2V3,
+                overrideEntries = elfOverrides,
+            )
+            if (options.alignZip16Kb) {
+                appliedPatches += "ZIP aligned (.so at 16KB boundary)"
+            }
+
+            val finalName = "${inputFile.nameWithoutExtension}_patched.apk"
+            val finalApk = File(outputDir, finalName)
+
+            val signedSplits = mutableListOf<File>()
+            if (options.resignV1V2V3) {
+                onProgress(PatchStep.SIGNING_APKSIG, "Signing APK with Scheme v1 + v2 + v3")
+                val sigInfo = ApkResigner.signApk(
+                    inputApk = alignedApk,
+                    outputApk = finalApk,
+                    keystoreFile = keystoreFile,
+                    minSdkVersion = manifestSummary.effectiveMinSdk,
+                )
+
+                // Re-sign any companion split APKs with the same local signing key so split install succeeds!
+                for (split in splitApks) {
+                    val splitAligned = File(workDir, "aligned_${split.name}")
+                    val splitSigned = File(split.parentFile, "signed_${split.name}")
+                    ApkZipAligner.alignApk(split, splitAligned, alignSoTo16Kb = options.alignZip16Kb, stripOldSignatures = true)
+                    ApkResigner.signApk(splitAligned, splitSigned, keystoreFile, manifestSummary.effectiveMinSdk)
+                    signedSplits += splitSigned
+                }
+
+                onProgress(PatchStep.VERIFYING_SIGNATURE, "Verifying output APK signature")
+                val schemes = buildList {
+                    if (sigInfo.v1) add("v1")
+                    if (sigInfo.v2) add("v2")
+                    if (sigInfo.v3) add("v3")
+                }.joinToString("+").ifEmpty { "unverified" }
+                appliedPatches += "Re-signed APK ($schemes)"
+
+                onProgress(PatchStep.COMPLETED, "Patch complete")
+                return PatchResult(
+                    outputApk = finalApk,
+                    extractedObbFiles = obbFiles,
+                    splitApks = signedSplits,
+                    appliedPatches = appliedPatches,
+                    patchedElfCount = patchedElfCount,
+                    compatOnlyElfCount = compatOnlyElfCount,
+                    signatureVerified = sigInfo.verified,
+                    verifiedSchemes = schemes,
+                )
+            } else {
+                alignedApk.copyTo(finalApk, overwrite = true)
+                onProgress(PatchStep.COMPLETED, "Patch complete (unsigned)")
+                return PatchResult(
+                    outputApk = finalApk,
+                    extractedObbFiles = obbFiles,
+                    splitApks = splitApks,
+                    appliedPatches = appliedPatches,
+                    patchedElfCount = patchedElfCount,
+                    compatOnlyElfCount = compatOnlyElfCount,
+                    signatureVerified = false,
+                    verifiedSchemes = "unsigned",
+                )
+            }
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+}
