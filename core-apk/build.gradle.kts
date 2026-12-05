@@ -15,6 +15,7 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     implementation(libs.reandroid.arsclib)
     implementation(libs.android.apksig)
+    implementation(libs.smali.dexlib2)
 
     testImplementation(libs.junit)
 }

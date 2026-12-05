@@ -15,11 +15,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,6 +38,7 @@ import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.HardDrive
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.Wrench
 import com.composables.icons.lucide.Zap
 import com.legacybridge.app.ui.components.TelemetryChip
@@ -41,11 +46,13 @@ import com.legacybridge.app.ui.state.LegacyBridgeUiState
 import com.legacybridge.app.ui.theme.LocalLegacySemanticColors
 import com.legacybridge.core.model.PatchOptions
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PatcherScreen(
     state: LegacyBridgeUiState,
     onPickApk: () -> Unit,
     onUpdateOptions: ((PatchOptions) -> PatchOptions) -> Unit,
+    onApplyOsSpoofPreset: () -> Unit,
     onRunPatch: () -> Unit,
     onInstallPatchedShizuku: () -> Unit,
     onInstallPatchedNative: () -> Unit,
@@ -163,12 +170,26 @@ fun PatcherScreen(
                                     tint = semantic.onPassContainer,
                                     bg = MaterialTheme.colorScheme.surfaceContainer,
                                 )
-                                TelemetryChip(
-                                    label = "ELF16K: ${res.patchedElfCount} patched",
-                                    tint = semantic.telemetry,
-                                    bg = MaterialTheme.colorScheme.surfaceContainer,
-                                )
-                                if (res.extractedObbFiles.isNotEmpty()) {
+                                if (res.spoofedDexSites > 0) {
+                                    TelemetryChip(
+                                        label = "DEX SPOOF: ${res.spoofedDexSites}",
+                                        tint = semantic.telemetry,
+                                        bg = MaterialTheme.colorScheme.surfaceContainer,
+                                    )
+                                } else {
+                                    TelemetryChip(
+                                        label = "ELF16K: ${res.patchedElfCount} patched",
+                                        tint = semantic.telemetry,
+                                        bg = MaterialTheme.colorScheme.surfaceContainer,
+                                    )
+                                }
+                                if (res.splitApks.isNotEmpty()) {
+                                    TelemetryChip(
+                                        label = "SPLITS: ${res.splitApks.size}",
+                                        tint = semantic.warning,
+                                        bg = MaterialTheme.colorScheme.surfaceContainer,
+                                    )
+                                } else if (res.extractedObbFiles.isNotEmpty()) {
                                     TelemetryChip(
                                         label = "OBB: ${res.extractedObbFiles.size}",
                                         tint = semantic.warning,
@@ -229,9 +250,57 @@ fun PatcherScreen(
                 }
             }
 
+            item(key = "os_spoof_preset") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, semantic.telemetry.copy(alpha = 0.45f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.ShieldCheck,
+                                contentDescription = null,
+                                tint = semantic.telemetry,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Sửa nhanh game báo \"Không hỗ trợ phiên bản Android này\"",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Text(
+                            text = "Bật sẵn giả mạo Build.VERSION.SDK_INT -> Android 12 trong DEX + nâng targetSdk 28 + gom trọn Split APK từ Play Store (phù hợp ICEY, game Unity/Cocos trên One UI 7/8).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = onApplyOsSpoofPreset,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, semantic.telemetry.copy(alpha = 0.6f)),
+                        ) {
+                            Text(
+                                text = "Áp dụng bộ vá Spoof Android 12",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = semantic.telemetry,
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "patch_options_title") {
                 Text(
-                    text = "Mô-đun vá nhị phân (ARSCLib + ELF 16KB + apksig)",
+                    text = "Mô-đun vá nhị phân (ARSCLib + DEX Spoof + ELF 16KB)",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -246,8 +315,41 @@ fun PatcherScreen(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         PatchToggleRow(
+                            title = "Giả mạo phiên bản Android trong DEX (SDK_INT -> ${opts.spoofSdkInt})",
+                            description = "Sửa lệnh đọc Build.VERSION.SDK_INT & RELEASE trong bytecode DEX của game (bỏ qua AndroidX) để vượt lỗi chặn Android đời cao.",
+                            checked = opts.spoofAndroidVersionInDex,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(spoofAndroidVersionInDex = v) } },
+                        )
+                        if (opts.spoofAndroidVersionInDex) {
+                            val spoofTargets = listOf(
+                                Triple(30, "11", "Android 11"),
+                                Triple(31, "12", "Android 12"),
+                                Triple(33, "13", "Android 13"),
+                            )
+                            SingleChoiceSegmentedButtonRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                            ) {
+                                spoofTargets.forEachIndexed { idx, (api, rel, label) ->
+                                    SegmentedButton(
+                                        selected = opts.spoofSdkInt == api,
+                                        onClick = {
+                                            onUpdateOptions {
+                                                it.copy(spoofSdkInt = api, spoofReleaseString = rel)
+                                            }
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, spoofTargets.size),
+                                    ) {
+                                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
+                        PatchToggleRow(
                             title = "Nâng targetSdkVersion tối thiểu (API ${opts.targetSdkValue})",
-                            description = "Chỉ bật khi cài không dùng Shizuku. Nếu có Shizuku nên tắt để giữ hành vi runtime cũ.",
+                            description = "Tắt hộp thoại cảnh báo của One UI / Android 15-16 và cho phép cài không cần Shizuku.",
                             checked = opts.bumpTargetSdk,
                             onCheckedChange = { v -> onUpdateOptions { it.copy(bumpTargetSdk = v) } },
                         )

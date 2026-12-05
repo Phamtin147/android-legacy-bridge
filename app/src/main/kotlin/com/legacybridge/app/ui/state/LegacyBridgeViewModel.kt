@@ -102,6 +102,7 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
                     it.copy(
                         isScanning = false,
                         selectedSourceFile = file,
+                        selectedSplitFiles = emptyList(),
                         inspectionReport = report,
                         verdict = verdict,
                         patchOptions = verdict.recommendedPatchOptions,
@@ -120,7 +121,7 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun inspectInstalledGame(apkPath: String) {
+    fun inspectInstalledGame(apkPath: String, splitPaths: List<String> = emptyList()) {
         if (apkPath.isBlank()) {
             postMessage("Không tìm thấy đường dẫn APK gốc của ứng dụng này.")
             return
@@ -130,11 +131,16 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
             postMessage("Không thể truy cập trực tiếp APK nguồn: $apkPath")
             return
         }
+        val splitFiles = splitPaths.map { File(it) }.filter { it.exists() && it.isFile }
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, activeTab = AppTab.WORKBENCH, patchResult = null) }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    ApkInspector.inspect(file, File(getApplication<Application>().cacheDir, "inspect"))
+                    ApkInspector.inspect(
+                        file = file,
+                        tempWorkDir = File(getApplication<Application>().cacheDir, "inspect"),
+                        extraSplitApks = splitFiles,
+                    )
                 }
             }
             result.onSuccess { report ->
@@ -143,10 +149,16 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
                     it.copy(
                         isScanning = false,
                         selectedSourceFile = file,
+                        selectedSplitFiles = splitFiles,
                         inspectionReport = report,
                         verdict = verdict,
                         patchOptions = verdict.recommendedPatchOptions,
                         doctorTargetPackage = report.packageName,
+                        bannerMessage = if (splitFiles.isNotEmpty()) {
+                            "Đã quét ${report.appLabel} cùng ${splitFiles.size} tệp Split APK từ Store."
+                        } else {
+                            "Đã chẩn đoán ${report.appLabel}."
+                        },
                     )
                 }
             }.onFailure { err ->
@@ -164,6 +176,30 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { it.copy(patchOptions = transform(it.patchOptions)) }
     }
 
+    fun applyOsVersionSpoofPreset() {
+        _uiState.update { state ->
+            state.copy(
+                patchOptions = state.patchOptions.copy(
+                    bumpTargetSdk = true,
+                    targetSdkValue = 28,
+                    spoofAndroidVersionInDex = true,
+                    spoofSdkInt = 31,
+                    spoofReleaseString = "12",
+                    injectApacheHttpLegacy = true,
+                    forceExtractNativeLibs = true,
+                    enableAndroid16PageSizeCompat = true,
+                    patchSafeElf16KbHeaders = true,
+                    alignZip16Kb = true,
+                    enableLegacyStorageFlags = true,
+                    enableCleartextTraffic = true,
+                    fixAspectRatioAndResizeable = true,
+                    resignV1V2V3 = true,
+                ),
+                bannerMessage = "Đã bật cấu hình giả mạo Android 12 (DEX Spoof) + targetSdk 28 cho game báo không hỗ trợ Android mới.",
+            )
+        }
+    }
+
     fun runCompatibilityPatch() {
         val source = _uiState.value.selectedSourceFile
         if (source == null || !source.exists()) {
@@ -176,6 +212,7 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
             val outDir = File(getApplication<Application>().filesDir, "patched")
             val keystore = File(getApplication<Application>().filesDir, "keys/legacybridge_local.p12")
             val opts = _uiState.value.patchOptions
+            val splits = _uiState.value.selectedSplitFiles
 
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -184,6 +221,7 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
                         outputDir = outDir,
                         keystoreFile = keystore,
                         options = opts,
+                        extraSplitApks = splits,
                         onProgress = { step, msg ->
                             _uiState.update { s -> s.copy(currentPatchStep = step, patchStepMessage = msg) }
                         },
@@ -252,12 +290,17 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun installPatchedNative() {
-        val apk = _uiState.value.patchResult?.outputApk ?: _uiState.value.selectedSourceFile
-        if (apk == null || !apk.exists()) {
-            postMessage("Chưa có tệp APK để cài đặt.")
-            return
+        val state = _uiState.value
+        val files = if (state.patchResult != null) {
+            listOf(state.patchResult.outputApk) + state.patchResult.splitApks
+        } else {
+            val base = state.selectedSourceFile ?: run {
+                postMessage("Chưa có tệp APK để cài đặt.")
+                return
+            }
+            listOf(base) + state.selectedSplitFiles
         }
-        NativePackageInstaller.launchSystemInstaller(getApplication(), apk).onFailure { err ->
+        NativePackageInstaller.launchSystemInstaller(getApplication(), files).onFailure { err ->
             postMessage("Không thể mở trình cài đặt Android: ${err.message}")
         }
     }

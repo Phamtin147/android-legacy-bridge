@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
                 onConnectShizuku = viewModel::requestShizukuPermission,
                 onInspectInstalledGame = viewModel::inspectInstalledGame,
                 onUpdatePatchOptions = viewModel::updatePatchOptions,
+                onApplyOsSpoofPreset = viewModel::applyOsVersionSpoofPreset,
                 onRunPatch = viewModel::runCompatibilityPatch,
                 onInstallViaShizuku = viewModel::installViaShizuku,
                 onInstallPatchedNative = viewModel::installPatchedNative,

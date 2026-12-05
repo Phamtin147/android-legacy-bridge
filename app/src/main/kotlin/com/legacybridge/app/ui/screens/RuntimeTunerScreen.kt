@@ -59,7 +59,7 @@ fun RuntimeTunerScreen(
     onApplyProfile: (pkg: String, driver: String, fps: Int, downscale: String) -> Unit,
     onGrantStorage: (String) -> Unit,
     onLaunchGame: (String) -> Unit,
-    onInspectInstalled: (String) -> Unit,
+    onInspectInstalled: (String, List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalLegacySemanticColors.current
@@ -140,7 +140,7 @@ fun RuntimeTunerScreen(
                     onApplyProfile = onApplyProfile,
                     onGrantStorage = { onGrantStorage(game.packageName) },
                     onLaunchGame = { onLaunchGame(game.packageName) },
-                    onInspectInstalled = { onInspectInstalled(game.sourceApkPath) },
+                    onInspectInstalled = { onInspectInstalled(game.sourceApkPath, game.splitApkPaths) },
                 )
             }
         }

@@ -21,20 +21,24 @@ import java.util.zip.ZipFile
  */
 object ApkInspector {
 
-    fun inspect(file: File, tempWorkDir: File = File(System.getProperty("java.io.tmpdir"), "legacybridge-inspect")): ApkInspectionReport {
+    fun inspect(
+        file: File,
+        tempWorkDir: File = File(System.getProperty("java.io.tmpdir"), "legacybridge-inspect"),
+        extraSplitApks: List<File> = emptyList(),
+    ): ApkInspectionReport {
         require(file.exists() && file.isFile) { "Input file does not exist: ${file.absolutePath}" }
 
-        val isBundle = XapkBundleExtractor.isBundleArchive(file)
+        val isBundle = XapkBundleExtractor.isBundleArchive(file) || extraSplitApks.isNotEmpty()
         val obbEntries = mutableListOf<String>()
-        var splitCount = 0
+        var splitCount = extraSplitApks.size
         var extractedTempDir: File? = null
 
-        val targetApk: File = if (isBundle) {
+        val targetApk: File = if (XapkBundleExtractor.isBundleArchive(file)) {
             val dir = File(tempWorkDir, "bundle_${System.nanoTime()}").apply { mkdirs() }
             extractedTempDir = dir
             val contents = XapkBundleExtractor.extract(file, dir)
             obbEntries += contents.obbFiles.map { it.name }
-            splitCount = contents.splitApks.size
+            splitCount += contents.splitApks.size
             contents.baseApk
         } else {
             file
@@ -77,29 +81,33 @@ object ApkInspector {
                 }
             }
 
-            // Also scan split APKs inside XAPK/APKS bundles for native ABIs
-            if (isBundle && extractedTempDir != null) {
-                File(extractedTempDir, "apks").listFiles()?.forEach { split ->
-                    if (split != targetApk && split.name.endsWith(".apk", ignoreCase = true)) {
-                        runCatching {
-                            ZipFile(split).use { zip ->
-                                val e = zip.entries()
-                                while (e.hasMoreElements()) {
-                                    val entry = e.nextElement()
-                                    if (!entry.isDirectory && entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
-                                        val parts = entry.name.split('/')
-                                        if (parts.size >= 3) {
-                                            nativeAbis += parts[1]
-                                            soNames += parts.last().lowercase()
-                                            val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                                            elfReports += ElfAlignmentAnalyzer.analyze(
-                                                entryPath = "${split.name}!/${entry.name}",
-                                                abi = parts[1],
-                                                bytes = bytes,
-                                                isStoredUncompressed = entry.method == ZipEntry.STORED,
-                                            )
-                                        }
-                                    }
+            // Also scan split APKs (either inside XAPK/APKS bundles or installed Play Store splitSourceDirs)
+            val allSplitsToScan = buildList {
+                if (extractedTempDir != null) {
+                    File(extractedTempDir, "apks").listFiles()
+                        ?.filter { it != targetApk && it.name.endsWith(".apk", ignoreCase = true) }
+                        ?.let { addAll(it) }
+                }
+                addAll(extraSplitApks.filter { it.exists() && it.isFile })
+            }
+            for (split in allSplitsToScan) {
+                runCatching {
+                    ZipFile(split).use { zip ->
+                        val e = zip.entries()
+                        while (e.hasMoreElements()) {
+                            val entry = e.nextElement()
+                            if (!entry.isDirectory && entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
+                                val parts = entry.name.split('/')
+                                if (parts.size >= 3) {
+                                    nativeAbis += parts[1]
+                                    soNames += parts.last().lowercase()
+                                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                                    elfReports += ElfAlignmentAnalyzer.analyze(
+                                        entryPath = "${split.name}!/${entry.name}",
+                                        abi = parts[1],
+                                        bytes = bytes,
+                                        isStoredUncompressed = entry.method == ZipEntry.STORED,
+                                    )
                                 }
                             }
                         }

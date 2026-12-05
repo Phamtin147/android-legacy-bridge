@@ -59,6 +59,10 @@
             android:name=".shizuku.LegacyBridgeShellService"
             android:exported="true"
             tools:ignore="ExportedService" />
+
+        <receiver
+            android:name=".platform.InstallSessionReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

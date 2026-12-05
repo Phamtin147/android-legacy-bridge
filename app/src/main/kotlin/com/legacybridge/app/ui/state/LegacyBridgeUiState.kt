@@ -34,6 +34,7 @@ data class LegacyBridgeUiState(
     ),
     val isScanning: Boolean = false,
     val selectedSourceFile: File? = null,
+    val selectedSplitFiles: List<File> = emptyList(),
     val inspectionReport: ApkInspectionReport? = null,
     val verdict: CompatibilityVerdict? = null,
     val patchOptions: PatchOptions = PatchOptions(),

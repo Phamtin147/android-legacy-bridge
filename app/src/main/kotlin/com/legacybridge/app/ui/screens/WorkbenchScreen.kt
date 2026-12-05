@@ -59,7 +59,7 @@ fun WorkbenchScreen(
     state: LegacyBridgeUiState,
     onPickApk: () -> Unit,
     onConnectShizuku: () -> Unit,
-    onInspectInstalledGame: (String) -> Unit,
+    onInspectInstalledGame: (String, List<String>) -> Unit,
     onInstallViaShizuku: () -> Unit,
     onOpenPatcher: () -> Unit,
     onOpenRuntime: () -> Unit,
@@ -196,7 +196,7 @@ fun WorkbenchScreen(
 @Composable
 private fun EmptyWorkbenchGuide(
     legacyGames: List<InstalledGameItem>,
-    onInspectInstalledGame: (String) -> Unit,
+    onInspectInstalledGame: (String, List<String>) -> Unit,
 ) {
     val semantic = LocalLegacySemanticColors.current
     Surface(
@@ -241,7 +241,7 @@ private fun EmptyWorkbenchGuide(
                 Spacer(modifier = Modifier.height(8.dp))
                 legacyGames.forEachIndexed { idx, game ->
                     Surface(
-                        onClick = { onInspectInstalledGame(game.sourceApkPath) },
+                        onClick = { onInspectInstalledGame(game.sourceApkPath, game.splitApkPaths) },
                         color = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         Row(

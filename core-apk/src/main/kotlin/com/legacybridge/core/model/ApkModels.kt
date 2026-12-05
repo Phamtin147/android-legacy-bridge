@@ -137,6 +137,9 @@ data class Arm32BridgeTarget(
 data class PatchOptions(
     val bumpTargetSdk: Boolean = false,
     val targetSdkValue: Int = 24,
+    val spoofAndroidVersionInDex: Boolean = false,
+    val spoofSdkInt: Int = 31,
+    val spoofReleaseString: String = "12",
     val injectApacheHttpLegacy: Boolean = true,
     val forceExtractNativeLibs: Boolean = true,
     val enableAndroid16PageSizeCompat: Boolean = true,
@@ -160,6 +163,7 @@ data class CompatibilityVerdict(
 enum class PatchStep {
     EXTRACTING_BUNDLE,
     PATCHING_MANIFEST,
+    SPOOFING_DEX_ANDROID_VERSION,
     PATCHING_ELF_HEADERS,
     ALIGNING_ZIP_16KB,
     SIGNING_APKSIG,
@@ -174,6 +178,7 @@ data class PatchResult(
     val appliedPatches: List<String>,
     val patchedElfCount: Int,
     val compatOnlyElfCount: Int,
+    val spoofedDexSites: Int = 0,
     val signatureVerified: Boolean,
     val verifiedSchemes: String,
 )

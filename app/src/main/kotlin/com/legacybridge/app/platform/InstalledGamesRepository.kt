@@ -14,6 +14,7 @@ data class InstalledGameItem(
     val targetSdkVersion: Int,
     val minSdkVersion: Int,
     val sourceApkPath: String,
+    val splitApkPaths: List<String> = emptyList(),
     val isGameCategory: Boolean,
     val isLegacyTarget: Boolean,
     val currentDriver: String = "default",
@@ -55,6 +56,7 @@ object InstalledGamesRepository {
                 targetSdkVersion = targetSdk,
                 minSdkVersion = minSdk,
                 sourceApkPath = appInfo.sourceDir ?: "",
+                splitApkPaths = appInfo.splitSourceDirs?.toList().orEmpty(),
                 isGameCategory = isGame,
                 isLegacyTarget = targetSdk < 30,
             )

@@ -24,6 +24,7 @@ object ApkPatchPipeline {
         outputDir: File,
         keystoreFile: File,
         options: PatchOptions,
+        extraSplitApks: List<File> = emptyList(),
         onProgress: (PatchStep, String) -> Unit = { _, _ -> },
     ): PatchResult {
         outputDir.mkdirs()
@@ -44,6 +45,7 @@ object ApkPatchPipeline {
                 splitApks += extracted.splitApks
             } else {
                 baseInputApk = inputFile
+                splitApks += extraSplitApks.filter { it.exists() && it.isFile }
             }
 
             onProgress(PatchStep.PATCHING_MANIFEST, "Patching binary AndroidManifest.xml")
@@ -55,9 +57,40 @@ object ApkPatchPipeline {
             )
 
             val appliedPatches = manifestSummary.appliedChanges.toMutableList()
-            val elfOverrides = linkedMapOf<String, ByteArray>()
+            val entryOverrides = linkedMapOf<String, ByteArray>()
             var patchedElfCount = 0
             var compatOnlyElfCount = 0
+            var spoofedDexSites = 0
+
+            if (options.spoofAndroidVersionInDex) {
+                onProgress(
+                    PatchStep.SPOOFING_DEX_ANDROID_VERSION,
+                    "Spoofing Build.VERSION.SDK_INT -> API ${options.spoofSdkInt} (Android ${options.spoofReleaseString})",
+                )
+                ZipFile(manifestPatchedApk).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (!entry.isDirectory && entry.name.matches(Regex("^classes\\d*\\.dex$"))) {
+                            val rawDex = zip.getInputStream(entry).use { it.readBytes() }
+                            val outcome = DexSdkSpoofer.spoofDexBytes(
+                                dexBytes = rawDex,
+                                spoofSdkInt = options.spoofSdkInt,
+                                spoofRelease = options.spoofReleaseString,
+                            )
+                            if (outcome.modifiedBytes != null && outcome.totalReplacements > 0) {
+                                entryOverrides[entry.name] = outcome.modifiedBytes
+                                spoofedDexSites += outcome.totalReplacements
+                            }
+                        }
+                    }
+                }
+                if (spoofedDexSites > 0) {
+                    appliedPatches += "DEX spoofed $spoofedDexSites Build.VERSION site(s) -> Android ${options.spoofReleaseString} (API ${options.spoofSdkInt})"
+                } else {
+                    appliedPatches += "DEX version check scan complete (0 direct Java Build.VERSION sites)"
+                }
+            }
 
             if (options.patchSafeElf16KbHeaders) {
                 onProgress(PatchStep.PATCHING_ELF_HEADERS, "Analyzing native ELF PT_LOAD alignment")
@@ -74,7 +107,7 @@ object ApkPatchPipeline {
                                 ElfAlignmentStatus.PATCHABLE_HEADER_ONLY -> {
                                     val patched = ElfAlignmentAnalyzer.patchHeaderTo16KbIfSafe(raw, entry.name, abi)
                                     if (patched != null) {
-                                        elfOverrides[entry.name] = patched
+                                        entryOverrides[entry.name] = patched
                                         patchedElfCount++
                                     }
                                 }
@@ -99,7 +132,7 @@ object ApkPatchPipeline {
                 outputApk = alignedApk,
                 alignSoTo16Kb = options.alignZip16Kb,
                 stripOldSignatures = options.resignV1V2V3,
-                overrideEntries = elfOverrides,
+                overrideEntries = entryOverrides,
             )
             if (options.alignZip16Kb) {
                 appliedPatches += "ZIP aligned (.so at 16KB boundary)"
@@ -107,6 +140,9 @@ object ApkPatchPipeline {
 
             val finalName = "${inputFile.nameWithoutExtension}_patched.apk"
             val finalApk = File(outputDir, finalName)
+            val signedSplitsOutDir = File(outputDir, "${inputFile.nameWithoutExtension}_splits").apply {
+                if (splitApks.isNotEmpty()) mkdirs()
+            }
 
             val signedSplits = mutableListOf<File>()
             if (options.resignV1V2V3) {
@@ -118,13 +154,41 @@ object ApkPatchPipeline {
                     minSdkVersion = manifestSummary.effectiveMinSdk,
                 )
 
-                // Re-sign any companion split APKs with the same local signing key so split install succeeds!
+                // Re-sign all companion Split APKs (e.g. Play Store split_config.arm64_v8a.apk)
+                // with the exact same local RSA-2048 signing key and 16KB .so alignment!
                 for (split in splitApks) {
+                    val splitElfOverrides = linkedMapOf<String, ByteArray>()
+                    if (options.patchSafeElf16KbHeaders) {
+                        ZipFile(split).use { sz ->
+                            val se = sz.entries()
+                            while (se.hasMoreElements()) {
+                                val entry = se.nextElement()
+                                if (!entry.isDirectory && entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
+                                    val abi = entry.name.split('/').getOrNull(1).orEmpty()
+                                    val raw = sz.getInputStream(entry).use { it.readBytes() }
+                                    val patched = ElfAlignmentAnalyzer.patchHeaderTo16KbIfSafe(raw, entry.name, abi)
+                                    if (patched != null) {
+                                        splitElfOverrides[entry.name] = patched
+                                        patchedElfCount++
+                                    }
+                                }
+                            }
+                        }
+                    }
                     val splitAligned = File(workDir, "aligned_${split.name}")
-                    val splitSigned = File(split.parentFile, "signed_${split.name}")
-                    ApkZipAligner.alignApk(split, splitAligned, alignSoTo16Kb = options.alignZip16Kb, stripOldSignatures = true)
+                    val splitSigned = File(signedSplitsOutDir, "signed_${split.name}")
+                    ApkZipAligner.alignApk(
+                        inputApk = split,
+                        outputApk = splitAligned,
+                        alignSoTo16Kb = options.alignZip16Kb,
+                        stripOldSignatures = true,
+                        overrideEntries = splitElfOverrides,
+                    )
                     ApkResigner.signApk(splitAligned, splitSigned, keystoreFile, manifestSummary.effectiveMinSdk)
                     signedSplits += splitSigned
+                }
+                if (signedSplits.isNotEmpty()) {
+                    appliedPatches += "Co-signed ${signedSplits.size} companion Split APK(s) for multi-APK install"
                 }
 
                 onProgress(PatchStep.VERIFYING_SIGNATURE, "Verifying output APK signature")
@@ -143,6 +207,7 @@ object ApkPatchPipeline {
                     appliedPatches = appliedPatches,
                     patchedElfCount = patchedElfCount,
                     compatOnlyElfCount = compatOnlyElfCount,
+                    spoofedDexSites = spoofedDexSites,
                     signatureVerified = sigInfo.verified,
                     verifiedSchemes = schemes,
                 )
@@ -156,6 +221,7 @@ object ApkPatchPipeline {
                     appliedPatches = appliedPatches,
                     patchedElfCount = patchedElfCount,
                     compatOnlyElfCount = compatOnlyElfCount,
+                    spoofedDexSites = spoofedDexSites,
                     signatureVerified = false,
                     verifiedSchemes = "unsigned",
                 )

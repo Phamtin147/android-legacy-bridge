@@ -157,24 +157,34 @@ class LegacyBridgeScreenshotTest {
             activeTab = AppTab.PATCHER,
             darkTheme = true,
             deviceProfile = flagshipDevice,
-            selectedSourceFile = File("shadowblade_classic_2017.xapk"),
-            inspectionReport = legacy64Report,
+            selectedSourceFile = File("icey_playstore_base.apk"),
+            inspectionReport = legacy64Report.copy(
+                appLabel = "ICEY",
+                packageName = "com.fantablade.icey",
+                sourceFileName = "base.apk + 2 splits",
+            ),
             verdict = verdict,
-            patchOptions = verdict.recommendedPatchOptions,
+            patchOptions = verdict.recommendedPatchOptions.copy(
+                spoofAndroidVersionInDex = true,
+                spoofSdkInt = 31,
+                spoofReleaseString = "12",
+                bumpTargetSdk = true,
+                targetSdkValue = 28,
+            ),
             patchResult = PatchResult(
-                outputApk = File("shadowblade_classic_2017_patched.apk"),
-                extractedObbFiles = listOf(File("main.142.com.retro.shadowblade.obb")),
-                splitApks = emptyList(),
+                outputApk = File("icey_patched.apk"),
+                extractedObbFiles = listOf(File("main.142.com.fantablade.icey.obb")),
+                splitApks = listOf(File("signed_split_config.arm64_v8a.apk"), File("signed_split_config.xxhdpi.apk")),
                 appliedPatches = listOf(
-                    "android:extractNativeLibs=true",
+                    "targetSdkVersion: 22 -> 28",
+                    "DEX spoofed 14 Build.VERSION site(s) -> Android 12 (API 31)",
                     "android:pageSizeCompat=enabled(32)",
-                    "Injected <uses-library org.apache.http.legacy>",
-                    "Upgraded 1 ELF PT_LOAD header(s) to 16KB (0x4000)",
-                    "ZIP aligned (.so at 16KB boundary)",
+                    "Co-signed 2 companion Split APK(s) for multi-APK install",
                     "Re-signed APK (v1+v2+v3)",
                 ),
                 patchedElfCount = 1,
                 compatOnlyElfCount = 1,
+                spoofedDexSites = 14,
                 signatureVerified = true,
                 verifiedSchemes = "v1+v2+v3",
             ),
@@ -252,6 +262,31 @@ class LegacyBridgeScreenshotTest {
         renderAndCapture(state, "08_workbench_empty_state_dark.png")
     }
 
+    @Test
+    fun capture_09_patcher_dex_spoof_options_dark() {
+        val verdict = CompatibilityVerdictEngine.evaluate(legacy64Report, flagshipDevice)
+        val state = LegacyBridgeUiState(
+            activeTab = AppTab.PATCHER,
+            darkTheme = true,
+            deviceProfile = flagshipDevice,
+            selectedSourceFile = File("icey_playstore_base.apk"),
+            inspectionReport = legacy64Report.copy(
+                appLabel = "ICEY",
+                packageName = "com.fantablade.icey",
+                sourceFileName = "base.apk + 2 splits",
+            ),
+            verdict = verdict,
+            patchOptions = verdict.recommendedPatchOptions.copy(
+                spoofAndroidVersionInDex = true,
+                spoofSdkInt = 31,
+                spoofReleaseString = "12",
+                bumpTargetSdk = true,
+                targetSdkValue = 28,
+            ),
+        )
+        renderAndCapture(state, "09_patcher_dex_spoof_options_dark.png")
+    }
+
     private fun renderAndCapture(state: LegacyBridgeUiState, fileName: String) {
         composeRule.setContent {
             LegacyBridgeApp(
@@ -261,8 +296,9 @@ class LegacyBridgeScreenshotTest {
                 onClearBanner = {},
                 onPickApk = {},
                 onConnectShizuku = {},
-                onInspectInstalledGame = {},
+                onInspectInstalledGame = { _, _ -> },
                 onUpdatePatchOptions = {},
+                onApplyOsSpoofPreset = {},
                 onRunPatch = {},
                 onInstallViaShizuku = {},
                 onInstallPatchedNative = {},
