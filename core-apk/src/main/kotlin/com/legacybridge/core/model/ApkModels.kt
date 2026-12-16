@@ -71,6 +71,7 @@ data class ApkInspectionReport(
     val maxAspectRatio: Float?,
     val obbEntries: List<String>,
     val splitApkCount: Int = 0,
+    val hasLegacyUnityJniBridge: Boolean = false,
 ) {
     val hasArm64: Boolean get() = nativeAbis.contains("arm64-v8a")
     val hasArm32Only: Boolean
@@ -140,6 +141,7 @@ data class PatchOptions(
     val spoofAndroidVersionInDex: Boolean = false,
     val spoofSdkInt: Int = 31,
     val spoofReleaseString: String = "12",
+    val patchUnityJniBridgeDefaultMethods: Boolean = true,
     val injectApacheHttpLegacy: Boolean = true,
     val forceExtractNativeLibs: Boolean = true,
     val enableAndroid16PageSizeCompat: Boolean = true,
@@ -164,6 +166,7 @@ enum class PatchStep {
     EXTRACTING_BUNDLE,
     PATCHING_MANIFEST,
     SPOOFING_DEX_ANDROID_VERSION,
+    PATCHING_UNITY_JNIBRIDGE,
     PATCHING_ELF_HEADERS,
     ALIGNING_ZIP_16KB,
     SIGNING_APKSIG,
@@ -179,6 +182,7 @@ data class PatchResult(
     val patchedElfCount: Int,
     val compatOnlyElfCount: Int,
     val spoofedDexSites: Int = 0,
+    val patchedUnityProxyClasses: Int = 0,
     val signatureVerified: Boolean,
     val verifiedSchemes: String,
 )

@@ -5,12 +5,12 @@
 <h1 align="center">Android Legacy Bridge</h1>
 
 <p align="center">
-  <strong>Ứng dụng Android (Kotlin + Jetpack Compose) giúp chẩn đoán, vá tương thích APK/ELF 16KB, cài vượt rào targetSdk thấp qua Shizuku, triển khai OBB, tinh chỉnh GPU/FPS và phân tích lỗi Crash cho các game Android cũ trên Android 12–16 (Không cần Root).</strong>
+  <strong>Ứng dụng Android (Kotlin + Jetpack Compose) giúp chẩn đoán, vá tương thích APK/ELF 16KB, vá Unity JNIBridge (Android 17), cài vượt rào targetSdk thấp qua Shizuku, triển khai OBB, tinh chỉnh GPU/FPS và phân tích lỗi Crash cho các game Android cũ trên Android 12–17 (Không cần Root).</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Phamtin147/android-legacy-bridge/releases"><img src="https://img.shields.io/badge/Release-v1.2.0-22C55E?style=flat-square" alt="Release v1.2.0" /></a>
-  <img src="https://img.shields.io/badge/Android-8.0%20--%2016%20(API%2026--36)-38BDF8?style=flat-square" alt="Android API 26-36" />
+  <a href="https://github.com/Phamtin147/android-legacy-bridge/releases"><img src="https://img.shields.io/badge/Release-v1.3.0-22C55E?style=flat-square" alt="Release v1.3.0" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%20--%2017%20(API%2026--37)-38BDF8?style=flat-square" alt="Android API 26-37" />
   <img src="https://img.shields.io/badge/Kotlin-2.1.10-7F52FF?style=flat-square" alt="Kotlin 2.1.10" />
   <img src="https://img.shields.io/badge/License-MIT-94A3B8?style=flat-square" alt="MIT License" />
 </p>
@@ -79,7 +79,8 @@ flowchart TD
 - Quét trực tiếp cấu trúc nhị phân APK/XAPK không cần `aapt2` hay `apktool`: nhận diện Game Engine (`Unity`, `Unreal`, `Cocos2d-x`, `Godot`, `libGDX`, `Gameloft`), ABI nhị phân, kiểm tra chữ ký `v1/v2/v3`, phân tích từng đoạn `PT_LOAD` của mọi file `.so` (phân biệt file đã đạt 16KB, file có thể nâng `p_align = 0x4000` an toàn, và file chồng lấn trang `RX/RW` bắt buộc giữ nguyên kèm `pageSizeCompat`).
 
 ### 2. Trình vá tương thích nhị phân trực tiếp trên máy (`Patcher`)
-- **Giả mạo phiên bản Android trong bytecode DEX (`DexSdkSpoofer` dùng `smali-dexlib2`)**: Tự động chuyển hướng các lệnh đọc `Build.VERSION.SDK_INT` và `Build.VERSION.RELEASE` trong mã game (giữ nguyên AndroidX/Material) về **Android 11 / 12 / 13** để vượt lỗi *"Không hỗ trợ phiên bản Android này"* (ví dụ ICEY trên One UI 7/8).
+- **Vá Unity `JNIBridge` default interface method cho Android 17 (`UnityJniBridgePatcher`)**: Tự động phát hiện và bọc lại `bitter.jnibridge.JNIBridge$a.invoke` trong bytecode DEX bằng `LBJniBridgeCompat` (DEX 035) để xử lý các Java 8 `default` interface method mới trên Android 17 (API 37) — tiêu biểu là `ServiceConnection.onServiceConnected(ComponentName, IBinder, IBinderSession)` gây crash `NoSuchMethodError` ngay khi mở trên mọi game Unity 4.x / 5.x / 2017–2019 (như ICEY).
+- **Giả mạo phiên bản Android trong bytecode DEX (`DexSdkSpoofer` dùng `smali-dexlib2`)**: Tự động chuyển hướng các lệnh đọc `Build.VERSION.SDK_INT` và `Build.VERSION.RELEASE` trong mã game (giữ nguyên AndroidX/Material) về **Android 11 / 12 / 13** để vượt lỗi *"Không hỗ trợ phiên bản Android này"* (ví dụ ICEY trên One UI 7/8/9).
 - **Hỗ trợ trọn bộ Split APK từ Google Play Store**: Tự động trích xuất `base.apk` cùng toàn bộ `splitSourceDirs` của game đã cài, ký đồng bộ v1+v2+v3 và cài đặt đa Split trực tiếp qua Android `PackageInstaller.Session` (hoặc Shizuku).
 - Bơm `<uses-library android:name="org.apache.http.legacy" android:required="false" />`.
 - Bật `android:extractNativeLibs="true"`, `android:requestLegacyExternalStorage="true"`, `android:preserveLegacyExternalStorage="true"`, `android:usesCleartextTraffic="true"`.
@@ -96,7 +97,7 @@ flowchart TD
 
 ### 4. Bác sĩ Crash (`Crash Doctor`)
 - Thu thập `logcat` lọc theo package qua Shizuku hoặc cho phép dán trực tiếp thông báo lỗi thủ công (kể cả khi không cài Shizuku).
-- Nhận diện 11 nhóm chữ ký lỗi game cũ kinh điển và ánh xạ trực tiếp sang nút sửa 1 chạm.
+- Nhận diện 12 nhóm chữ ký lỗi game cũ kinh điển (bao gồm lỗi `NoSuchMethodError` Unity `JNIBridge` trên Android 17) và ánh xạ trực tiếp sang nút sửa 1 chạm.
 
 ---
 

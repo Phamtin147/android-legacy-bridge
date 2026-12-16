@@ -217,6 +217,7 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
                     spoofAndroidVersionInDex = true,
                     spoofSdkInt = 31,
                     spoofReleaseString = "12",
+                    patchUnityJniBridgeDefaultMethods = true,
                     injectApacheHttpLegacy = true,
                     forceExtractNativeLibs = true,
                     enableAndroid16PageSizeCompat = true,
@@ -610,6 +611,11 @@ class LegacyBridgeViewModel(application: Application) : AndroidViewModel(applica
             }
             DoctorFixAction.HANDOFF_ARM32_TRANSLATOR -> {
                 _uiState.update { it.copy(activeTab = AppTab.WORKBENCH) }
+            }
+            DoctorFixAction.PATCH_UNITY_JNIBRIDGE_DEFAULT_METHODS -> {
+                updatePatchOptions { it.copy(patchUnityJniBridgeDefaultMethods = true) }
+                _uiState.update { it.copy(activeTab = AppTab.PATCHER) }
+                postMessage("Đã bật mô-đun vá Unity JNIBridge (Android 17 default method) — hãy bấm Bắt đầu vá & ký lại APK.")
             }
         }
     }

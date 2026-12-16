@@ -134,13 +134,13 @@ fun CrashDoctorScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "Bộ nhận diện 11 chữ ký lỗi game cũ",
+                            text = "Bộ nhận diện 12 chữ ký lỗi game cũ",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Tự động phát hiện INSTALL_FAILED_DEPRECATED_SDK_VERSION, 32-bit ABI wall, lỗi căn lề ELF 16KB, org.apache.http.legacy, extractNativeLibs, chữ ký v1, OBB Scoped Storage, ANGLE EGL_BAD_CONFIG và lỗi nâng targetSdk quá cao.",
+                            text = "Tự động phát hiện crash Unity JNIBridge Android 17 (ServiceConnection default method), INSTALL_FAILED_DEPRECATED_SDK_VERSION, 32-bit ABI wall, lỗi căn lề ELF 16KB, org.apache.http.legacy, extractNativeLibs, chữ ký v1, OBB Scoped Storage, ANGLE EGL_BAD_CONFIG và lỗi nâng targetSdk quá cao.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

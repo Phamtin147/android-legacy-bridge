@@ -330,23 +330,35 @@ class LegacyBridgeShellService : ILegacyBridgeShellService.Stub() {
     }
 
     override fun capturePackageLogcat(packageName: String?, maxLines: Int): String {
-        val safeLines = maxLines.coerceIn(50, 800)
-        val raw = exec(listOf("logcat", "-d", "-v", "time", "-t", safeLines.toString()))
-        if (packageName.isNullOrBlank()) return raw
+        val safeLines = maxLines.coerceIn(50, 3000)
+        val mainRaw = exec(listOf("logcat", "-d", "-v", "time", "-t", safeLines.toString()))
+        val crashRaw = exec(listOf("logcat", "-b", "crash", "-d", "-v", "time", "-t", "150"))
+        val combined = buildString {
+            if (mainRaw.isNotBlank()) appendLine(mainRaw)
+            if (crashRaw.isNotBlank()) {
+                appendLine("--- CRASH BUFFER ---")
+                appendLine(crashRaw)
+            }
+        }
+        if (packageName.isNullOrBlank()) return combined.trim()
         val pkgLower = packageName.lowercase()
-        val filtered = raw.lineSequence()
+        val filtered = combined.lineSequence()
             .filter { line ->
                 val l = line.lowercase()
                 l.contains(pkgLower) ||
                     l.contains("androidruntime") ||
                     l.contains("fatal") ||
+                    l.contains("nosuchmethoderror") ||
+                    l.contains("jnibridge") ||
+                    l.contains("serviceconnection") ||
+                    l.contains("unity") ||
                     l.contains("linker") ||
                     l.contains("libegl") ||
                     l.contains("packageinstaller")
             }
             .toList()
-        return if (filtered.isEmpty()) raw.lines().takeLast(120).joinToString("\n")
-        else filtered.takeLast(250).joinToString("\n")
+        return if (filtered.isEmpty()) combined.lines().takeLast(150).joinToString("\n")
+        else filtered.takeLast(300).joinToString("\n")
     }
 
     private fun dirSizeBytes(dir: File): Long {

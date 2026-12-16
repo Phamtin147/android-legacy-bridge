@@ -39,6 +39,7 @@ object DexSdkSpoofer {
         "Lcom/google/android/material/",
         "Lkotlin/",
         "Lkotlinx/",
+        "Lbitter/jnibridge/",
     )
 
     data class DexSpoofOutcome(

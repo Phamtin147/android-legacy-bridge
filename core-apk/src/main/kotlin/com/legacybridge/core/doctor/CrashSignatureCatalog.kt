@@ -12,6 +12,7 @@ enum class DoctorFixAction {
     TUNE_LIMIT_60_FPS,
     HANDOFF_ARM32_TRANSLATOR,
     KEEP_LOW_TARGET_SDK_VIA_SHIZUKU,
+    PATCH_UNITY_JNIBRIDGE_DEFAULT_METHODS,
 }
 
 data class CrashSignatureMatch(
@@ -40,6 +41,17 @@ object CrashSignatureCatalog {
     )
 
     private val rules: List<Rule> = listOf(
+        Rule(
+            id = "unity_jnibridge_default_method",
+            regex = Regex("NoSuchMethodError:.*public default|bitter\\.jnibridge\\.JNIBridge|android\\.app\\.IBinderSession", RegexOption.IGNORE_CASE),
+            titleVi = "Lỗi Unity JNIBridge xung đột default method trên Android 17",
+            titleEn = "Legacy Unity JNIBridge default interface method crash (Android 17)",
+            rootCauseVi = "Android 17 (API 37) bổ sung default method mới như ServiceConnection.onServiceConnected(ComponentName, IBinder, IBinderSession). Lớp bitter.jnibridge.JNIBridge trong Unity 4/5/2017–2019 không hỗ trợ default interface method nên văng NoSuchMethodError ngay khi khởi chạy.",
+            rootCauseEn = "Android 17 (API 37) added new default interface methods such as ServiceConnection.onServiceConnected(ComponentName, IBinder, IBinderSession). Legacy Unity's bitter.jnibridge.JNIBridge proxy does not handle default methods and throws NoSuchMethodError on launch.",
+            fixLabelVi = "Vá Unity JNIBridge default method",
+            fixLabelEn = "Patch Unity JNIBridge default methods",
+            fixAction = DoctorFixAction.PATCH_UNITY_JNIBRIDGE_DEFAULT_METHODS,
+        ),
         Rule(
             id = "deprecated_sdk_block",
             regex = Regex("INSTALL_FAILED_DEPRECATED_SDK_VERSION|App package must target at least SDK version", RegexOption.IGNORE_CASE),

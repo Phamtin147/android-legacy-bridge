@@ -1,5 +1,6 @@
 # Gradle & Build
 .gradle/
+.kotlin/
 build/
 */build/
 local.properties
@@ -14,9 +15,10 @@ captures/
 *.keystore
 *.p12
 
-# Generated APK/AAB temporary files (keep release docs/screenshots)
+# Generated APK/AAB temporary files (keep release docs/screenshots & embedded DEX stubs)
 *.ap_
 *.dex
+!core-apk/src/main/resources/**/*.dex
 
 # Graphify local generated workspace graph
 graphify-out/

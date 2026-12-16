@@ -62,34 +62,82 @@ object ApkPatchPipeline {
             var patchedElfCount = 0
             var compatOnlyElfCount = 0
             var spoofedDexSites = 0
+            var patchedUnityProxyClasses = 0
 
-            if (options.spoofAndroidVersionInDex) {
-                onProgress(
-                    PatchStep.SPOOFING_DEX_ANDROID_VERSION,
-                    "Spoofing Build.VERSION.SDK_INT -> API ${options.spoofSdkInt} (Android ${options.spoofReleaseString})",
-                )
+            if (options.spoofAndroidVersionInDex || options.patchUnityJniBridgeDefaultMethods) {
+                var maxDexIndex = 1
+                var overflowHelperDex: ByteArray? = null
+                val dexRegex = Regex("^classes(\\d*)\\.dex$")
+
+                if (options.spoofAndroidVersionInDex) {
+                    onProgress(
+                        PatchStep.SPOOFING_DEX_ANDROID_VERSION,
+                        "Spoofing Build.VERSION.SDK_INT -> API ${options.spoofSdkInt} (Android ${options.spoofReleaseString})",
+                    )
+                }
+                if (options.patchUnityJniBridgeDefaultMethods) {
+                    onProgress(
+                        PatchStep.PATCHING_UNITY_JNIBRIDGE,
+                        "Patching Unity JNIBridge default interface methods (Android 17+)",
+                    )
+                }
+
                 ZipFile(manifestPatchedApk).use { zip ->
                     val entries = zip.entries()
                     while (entries.hasMoreElements()) {
                         val entry = entries.nextElement()
-                        if (!entry.isDirectory && entry.name.matches(Regex("^classes\\d*\\.dex$"))) {
-                            val rawDex = zip.getInputStream(entry).use { it.readBytes() }
+                        if (entry.isDirectory) continue
+                        val match = dexRegex.matchEntire(entry.name) ?: continue
+                        val idx = match.groupValues[1].toIntOrNull() ?: 1
+                        if (idx > maxDexIndex) maxDexIndex = idx
+
+                        var currentDex = entryOverrides[entry.name] ?: zip.getInputStream(entry).use { it.readBytes() }
+                        var dexModified = false
+
+                        if (options.spoofAndroidVersionInDex) {
                             val outcome = DexSdkSpoofer.spoofDexBytes(
-                                dexBytes = rawDex,
+                                dexBytes = currentDex,
                                 spoofSdkInt = options.spoofSdkInt,
                                 spoofRelease = options.spoofReleaseString,
                             )
                             if (outcome.modifiedBytes != null && outcome.totalReplacements > 0) {
-                                entryOverrides[entry.name] = outcome.modifiedBytes
+                                currentDex = outcome.modifiedBytes
                                 spoofedDexSites += outcome.totalReplacements
+                                dexModified = true
                             }
+                        }
+
+                        if (options.patchUnityJniBridgeDefaultMethods) {
+                            val jniOutcome = UnityJniBridgePatcher.patchDexBytes(currentDex)
+                            if (jniOutcome.modifiedBytes != null && jniOutcome.patchedProxyClasses > 0) {
+                                currentDex = jniOutcome.modifiedBytes
+                                patchedUnityProxyClasses += jniOutcome.patchedProxyClasses
+                                if (jniOutcome.overflowHelperDexBytes != null) {
+                                    overflowHelperDex = jniOutcome.overflowHelperDexBytes
+                                }
+                                dexModified = true
+                            }
+                        }
+
+                        if (dexModified) {
+                            entryOverrides[entry.name] = currentDex
                         }
                     }
                 }
-                if (spoofedDexSites > 0) {
-                    appliedPatches += "DEX spoofed $spoofedDexSites Build.VERSION site(s) -> Android ${options.spoofReleaseString} (API ${options.spoofSdkInt})"
-                } else {
-                    appliedPatches += "DEX version check scan complete (0 direct Java Build.VERSION sites)"
+
+                if (overflowHelperDex != null) {
+                    entryOverrides["classes${maxDexIndex + 1}.dex"] = overflowHelperDex!!
+                }
+
+                if (options.spoofAndroidVersionInDex) {
+                    if (spoofedDexSites > 0) {
+                        appliedPatches += "DEX spoofed $spoofedDexSites Build.VERSION site(s) -> Android ${options.spoofReleaseString} (API ${options.spoofSdkInt})"
+                    } else {
+                        appliedPatches += "DEX version check scan complete (0 direct Java Build.VERSION sites)"
+                    }
+                }
+                if (options.patchUnityJniBridgeDefaultMethods && patchedUnityProxyClasses > 0) {
+                    appliedPatches += "Patched $patchedUnityProxyClasses Unity JNIBridge proxy class(es) for Android 17 default methods"
                 }
             }
 
@@ -212,6 +260,7 @@ object ApkPatchPipeline {
                     patchedElfCount = patchedElfCount,
                     compatOnlyElfCount = compatOnlyElfCount,
                     spoofedDexSites = spoofedDexSites,
+                    patchedUnityProxyClasses = patchedUnityProxyClasses,
                     signatureVerified = sigInfo.verified,
                     verifiedSchemes = schemes,
                 )
@@ -226,6 +275,7 @@ object ApkPatchPipeline {
                     patchedElfCount = patchedElfCount,
                     compatOnlyElfCount = compatOnlyElfCount,
                     spoofedDexSites = spoofedDexSites,
+                    patchedUnityProxyClasses = patchedUnityProxyClasses,
                     signatureVerified = false,
                     verifiedSchemes = "unsigned",
                 )

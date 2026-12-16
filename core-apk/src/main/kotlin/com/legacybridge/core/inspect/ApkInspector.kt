@@ -7,6 +7,7 @@ import com.legacybridge.core.model.GameEngine
 import com.legacybridge.core.patch.AndroidAttrIds
 import com.legacybridge.core.patch.ApkResigner
 import com.legacybridge.core.patch.ApkZipAligner
+import com.legacybridge.core.patch.UnityJniBridgePatcher
 import com.legacybridge.core.patch.XapkBundleExtractor
 import com.reandroid.apk.ApkModule
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
@@ -51,6 +52,7 @@ object ApkInspector {
             val nativeAbis = linkedSetOf<String>()
             val elfReports = mutableListOf<ElfLibraryReport>()
             val soNames = mutableSetOf<String>()
+            var hasLegacyUnityJniBridge = false
 
             ZipFile(targetApk).use { zip ->
                 val entries = zip.entries()
@@ -58,7 +60,12 @@ object ApkInspector {
                     val entry = entries.nextElement()
                     if (entry.isDirectory) continue
                     val name = entry.name
-                    if (name.startsWith("lib/") && name.endsWith(".so", ignoreCase = true)) {
+                    if (!hasLegacyUnityJniBridge && name.matches(Regex("^classes\\d*\\.dex$"))) {
+                        val rawDex = zip.getInputStream(entry).use { it.readBytes() }
+                        if (UnityJniBridgePatcher.inspectDexForLegacyJniBridge(rawDex)) {
+                            hasLegacyUnityJniBridge = true
+                        }
+                    } else if (name.startsWith("lib/") && name.endsWith(".so", ignoreCase = true)) {
                         val parts = name.split('/')
                         if (parts.size >= 3) {
                             val abi = parts[1]
@@ -140,6 +147,7 @@ object ApkInspector {
                 maxAspectRatio = manifestMeta.maxAspectRatio,
                 obbEntries = obbEntries,
                 splitApkCount = splitCount,
+                hasLegacyUnityJniBridge = hasLegacyUnityJniBridge,
             )
         } finally {
             extractedTempDir?.deleteRecursively()

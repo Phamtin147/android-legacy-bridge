@@ -3,6 +3,8 @@ package com.legacybridge.app.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,7 +48,7 @@ import com.legacybridge.app.ui.state.LegacyBridgeUiState
 import com.legacybridge.app.ui.theme.LocalLegacySemanticColors
 import com.legacybridge.core.model.PatchOptions
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PatcherScreen(
     state: LegacyBridgeUiState,
@@ -167,19 +169,29 @@ fun PatcherScreen(
                                 color = semantic.onPassContainer,
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 TelemetryChip(
                                     label = "SIG: ${res.verifiedSchemes.uppercase()}",
                                     tint = semantic.onPassContainer,
                                     bg = MaterialTheme.colorScheme.surfaceContainer,
                                 )
+                                if (res.patchedUnityProxyClasses > 0) {
+                                    TelemetryChip(
+                                        label = "JNIBRIDGE: ${res.patchedUnityProxyClasses}",
+                                        tint = semantic.pass,
+                                        bg = MaterialTheme.colorScheme.surfaceContainer,
+                                    )
+                                }
                                 if (res.spoofedDexSites > 0) {
                                     TelemetryChip(
                                         label = "DEX SPOOF: ${res.spoofedDexSites}",
                                         tint = semantic.telemetry,
                                         bg = MaterialTheme.colorScheme.surfaceContainer,
                                     )
-                                } else {
+                                } else if (res.patchedUnityProxyClasses == 0) {
                                     TelemetryChip(
                                         label = "ELF16K: ${res.patchedElfCount} patched",
                                         tint = semantic.telemetry,
@@ -322,7 +334,7 @@ fun PatcherScreen(
                             )
                         }
                         Text(
-                            text = "Bật sẵn giả mạo Build.VERSION.SDK_INT -> Android 12 trong DEX + nâng targetSdk 28 + gom trọn Split APK từ Play Store (phù hợp ICEY, game Unity/Cocos trên One UI 7/8).",
+                            text = "Bật sẵn vá Unity JNIBridge (lỗi crash ServiceConnection Android 17) + giả mạo Build.VERSION.SDK_INT -> Android 12 + gom trọn Split APK từ Play Store.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -358,6 +370,13 @@ fun PatcherScreen(
                     border = BorderStroke(1.dp, semantic.border),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        PatchToggleRow(
+                            title = "Vá Proxy default method Unity (Android 17 / JNIBridge)",
+                            description = "Sửa bitter.jnibridge.JNIBridge trong DEX để xử lý Java 8 default interface method (khắc phục crash NoSuchMethodError ServiceConnection.onServiceConnected trên Android 17).",
+                            checked = opts.patchUnityJniBridgeDefaultMethods,
+                            onCheckedChange = { v -> onUpdateOptions { it.copy(patchUnityJniBridgeDefaultMethods = v) } },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = semantic.border)
                         PatchToggleRow(
                             title = "Giả mạo phiên bản Android trong DEX (SDK_INT -> ${opts.spoofSdkInt})",
                             description = "Sửa lệnh đọc Build.VERSION.SDK_INT & RELEASE trong bytecode DEX của game (bỏ qua AndroidX) để vượt lỗi chặn Android đời cao.",

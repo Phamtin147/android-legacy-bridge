@@ -141,9 +141,21 @@ object CompatibilityVerdictEngine {
         // 3. BINARY / 16KB / MANIFEST GATE
         val unaligned64 = report.unaligned64BitElfs
         val has16KbRisk = device.is16KbPageDevice && unaligned64.isNotEmpty()
+        val hasUnityJniBridgeRisk = report.hasLegacyUnityJniBridge
+        val unityJniBridgeCritical = hasUnityJniBridgeRisk && device.apiLevel >= 37
         val needsApacheHttp = !report.hasApacheHttpLegacy && report.targetSdkVersion <= 28
         val needsExtractNative = report.nativeAbis.isNotEmpty() && report.extractNativeLibs != true
         val needsCleartext = !report.hasUsesCleartextTraffic && report.targetSdkVersion <= 27
+
+        if (hasUnityJniBridgeRisk) {
+            issues += CompatibilityIssue(
+                code = "LEGACY_UNITY_JNIBRIDGE_DEFAULT_METHOD",
+                severity = if (unityJniBridgeCritical) IssueSeverity.CRITICAL else IssueSeverity.WARNING,
+                title = "Unity JNIBridge cũ xung đột default method trên Android ${device.androidRelease}",
+                description = "Game dùng Unity cũ có bitter.jnibridge.JNIBridge chưa hỗ trợ Java 8 default interface method. Trên Android 17 (API 37), ServiceConnection.onServiceConnected(ComponentName, IBinder, IBinderSession) gây crash NoSuchMethodError ngay khi mở game.",
+                fixHint = "Bật mô-đun \"Vá Proxy default method Unity (Android 17 / JNIBridge)\" trong Trình vá APK.",
+            )
+        }
 
         if (has16KbRisk) {
             val patchableCount = unaligned64.count { it.status == ElfAlignmentStatus.PATCHABLE_HEADER_ONLY }
@@ -184,18 +196,30 @@ object CompatibilityVerdictEngine {
         }
 
         val binaryGate = when {
-            has16KbRisk -> GateDiagnostic(
+            has16KbRisk || unityJniBridgeCritical -> GateDiagnostic(
                 kind = GateKind.BINARY_16KB_GATE,
                 status = GateStatus.BLOCKED,
                 titleKey = "gate_binary",
-                summary = "Xung đột nhân 16KB (${unaligned64.size} file .so 4KB)",
-                detail = "Cần bật pageSizeCompat + extractNativeLibs + căn lề ZIP 16KB.",
+                summary = if (unityJniBridgeCritical) {
+                    "Unity JNIBridge crash trên Android ${device.androidRelease} (default method)"
+                } else {
+                    "Xung đột nhân 16KB (${unaligned64.size} file .so 4KB)"
+                },
+                detail = if (unityJniBridgeCritical) {
+                    "Cần vá DEX bitter.jnibridge.JNIBridge để xử lý ServiceConnection Android 17."
+                } else {
+                    "Cần bật pageSizeCompat + extractNativeLibs + căn lề ZIP 16KB."
+                },
             )
-            needsApacheHttp || needsExtractNative || needsCleartext || report.obbEntries.isNotEmpty() -> GateDiagnostic(
+            hasUnityJniBridgeRisk || needsApacheHttp || needsExtractNative || needsCleartext || report.obbEntries.isNotEmpty() -> GateDiagnostic(
                 kind = GateKind.BINARY_16KB_GATE,
                 status = GateStatus.WARNING,
                 titleKey = "gate_binary",
-                summary = "Cần vá cờ tương thích Manifest / OBB",
+                summary = if (hasUnityJniBridgeRisk) {
+                    "Cần vá Unity JNIBridge + cờ tương thích Manifest"
+                } else {
+                    "Cần vá cờ tương thích Manifest / OBB"
+                },
                 detail = "Engine: ${report.gameEngine.displayName} · OBB: ${report.obbEntries.size}",
             )
             else -> GateDiagnostic(
@@ -251,10 +275,12 @@ object CompatibilityVerdictEngine {
             device.shizukuPermissionGranted &&
             blockedByLowSdk &&
             !has16KbRisk &&
+            !unityJniBridgeCritical &&
             !missingModernSig
 
         val needsPatch = !isArm32HardwareWall && (
             has16KbRisk ||
+                hasUnityJniBridgeRisk ||
                 missingModernSig ||
                 (blockedByLowSdk && !device.shizukuPermissionGranted) ||
                 needsApacheHttp ||
@@ -273,6 +299,7 @@ object CompatibilityVerdictEngine {
             // Preserve original targetSdk when Shizuku is available so legacy runtime checks stay relaxed!
             bumpTargetSdk = blockedByLowSdk && !device.shizukuPermissionGranted,
             targetSdkValue = maxOf(device.minimumInstallTargetSdk, 24),
+            patchUnityJniBridgeDefaultMethods = hasUnityJniBridgeRisk,
             injectApacheHttpLegacy = needsApacheHttp,
             forceExtractNativeLibs = report.nativeAbis.isNotEmpty(),
             enableAndroid16PageSizeCompat = device.apiLevel >= 35 || unaligned64.isNotEmpty(),
